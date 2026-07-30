@@ -1,0 +1,183 @@
+# 03. Архитектура
+
+## 1. Архитектурный стиль
+
+Native Android приложение на Kotlin и Jetpack Compose. Clean Architecture
+используется как правило зависимостей, а не как требование создавать слой на
+каждый класс. MVVM UI получает immutable state через Flow; side effects выполняются
+use cases/services; Room является локальным источником истины для durable state.
+
+## 2. Контекст системы
+
+```mermaid
+flowchart LR
+    UA["Устройство A"] <-->|"Nearby / local radio link"| R1["Relay R1"]
+    R1 <-->|"Nearby / local radio link"| R2["Relay R2"]
+    R2 <-->|"Nearby / local radio link"| UB["Устройство B"]
+    UA -. "E2E Signal session" .-> UB
+    Cloud["Internet / central server"]:::off
+    Cloud -. "не используется" .- UA
+    classDef off fill:#222,stroke:#b33,color:#ddd
+```
+
+E2E session существует между endpoints A и B. R1/R2 участвуют только в
+application-layer forwarding и не получают ключи контента.
+
+## 3. Логические компоненты
+
+### Presentation
+
+- Compose screens и navigation;
+- ViewModels/state reducers;
+- permission/radio intents;
+- форматирование безопасных diagnostics.
+
+### Domain
+
+- identity/contact/message models;
+- pairing, send, receive, relay, receipt и cleanup use cases;
+- policy interfaces: routing, retry, retention, trust, clock.
+
+Domain не зависит от Android, Room, Nearby или libsignal.
+
+### Security
+
+- `IdentityService` — создание/загрузка identity и prekeys;
+- `SessionService` — libsignal session establishment/encrypt/decrypt;
+- `EnvelopeSigner` — Ed25519 подпись immutable protocol envelope;
+- `KeyWrappingService` — Android Keystore для database/file key wrapping;
+- `FingerprintService` — safety number / short authentication string.
+
+Криптографические реализации не пишутся вручную.
+
+### Mesh Core
+
+- `DiscoveryCoordinator` — advertising/discovery lifecycle;
+- `LinkManager` — соседи и authenticated link state;
+- `EnvelopeCodec` — canonical binary serialization и versioning;
+- `RelayEngine` — validate, deduplicate, persist, decrement, forward;
+- `RoutingPolicy` — MVP bounded flooding; заменяемый интерфейс;
+- `ReceiptProcessor` — проверка receipt и queue cleanup;
+- `RetryScheduler` — retry/backoff с учётом lifecycle и battery;
+- `QuotaManager` — лимиты storage/peer/rate.
+
+### Transport
+
+```kotlin
+interface MeshTransport {
+    val events: Flow<TransportEvent>
+    suspend fun startAdvertising(): Result<Unit>
+    suspend fun startDiscovery(): Result<Unit>
+    suspend fun connect(endpoint: EndpointHandle): Result<LinkId>
+    suspend fun send(linkId: LinkId, bytes: ByteArray): Result<Unit>
+    suspend fun disconnect(linkId: LinkId)
+}
+```
+
+MVP adapter: Nearby Connections `P2P_CLUSTER`. Nearby сам выбирает доступные
+Bluetooth/Wi-Fi технологии; это не доказательство наличия независимых raw BLE,
+Wi-Fi LAN и Wi-Fi Direct адаптеров. Такие адаптеры остаются расширением после
+transport spike.
+
+### Persistence
+
+- Room entities/DAO для contacts, sessions metadata, messages, envelopes,
+  receipts, dedup и migrations;
+- SQLCipher для базы;
+- Android Keystore хранит wrapping key, не большую базу и не экспортируемые
+  blobs напрямую;
+- вложения в будущем — encrypted files с отдельным lifecycle.
+
+## 4. Рекомендуемая модульная структура
+
+```text
+app/                 composition root, manifest, navigation
+core/model/          immutable shared models
+core/common/         result/error/time abstractions
+core/security/       libsignal + keystore adapters
+core/database/       Room, SQLCipher, migrations
+core/transport-api/  transport interfaces and link models
+core/transport-nearby/
+core/mesh/           relay, dedup, retry, receipt, routing policy
+feature/onboarding/
+feature/home/
+feature/pairing/
+feature/devices/
+feature/chat/
+feature/relay/
+feature/settings/
+benchmark/           startup/battery/throughput harness
+```
+
+Физическое дробление на Gradle modules выполняется постепенно: сначала границы
+packages/interfaces, затем modules там, где они дают testability и ownership.
+
+## 5. Поток исходящего сообщения
+
+1. UI создаёт `SendTextMessage` command.
+2. Domain валидирует trusted contact и активную session.
+3. SessionService шифрует payload для recipient.
+4. Mesh Core создаёт immutable origin envelope и случайный delivery token.
+5. Транзакция Room сохраняет message + outbound envelope как `QUEUED`.
+6. RoutingPolicy выбирает все допустимые соседние links, кроме предыдущего.
+7. После link-level send envelope остаётся durable до verified receipt/expiry.
+8. Receipt обновляет message до `DELIVERED` и инициирует cleanup.
+
+## 6. Поток входящего envelope
+
+1. Transport отдаёт bytes и link context.
+2. Codec проверяет version, размер и canonical format до allocation больших
+   payloads.
+3. RelayEngine проверяет dedup, expiry, hop limit, quota и rate policy.
+4. Envelope durable-сохраняется до ACK link-level приёму.
+5. Если recipient локальный — payload передаётся SessionService.
+6. После успешной decrypt/auth message сохраняется один раз и создаётся E2E
+   delivery receipt.
+7. Если recipient другой — envelope пересылается по bounded flooding policy.
+
+## 7. Конкурентность и транзакционность
+
+- Один serialized actor/mutex на `messageId` предотвращает concurrent duplicate
+  processing.
+- Persist-before-forward: link-level ACK означает только durable acceptance
+  следующим узлом.
+- Room transactions атомарно меняют queue state и dedup record.
+- Coroutines привязаны к application/service lifecycle, не к Compose screen.
+- WorkManager допустим для housekeeping, но не считается гарантией real-time
+  radio relay.
+
+## 8. Dependency rules
+
+```text
+feature → domain/core APIs
+adapter → domain/core APIs
+domain/core APIs → Kotlin only
+app → все adapters через DI
+```
+
+Nearby types, Room entities и libsignal records не проходят в UI/domain models.
+
+## 9. Ошибки и наблюдаемость
+
+Typed failure taxonomy: `Permission`, `RadioUnavailable`, `Link`, `Protocol`,
+`Trust`, `Crypto`, `Storage`, `Quota`, `Expired`, `UnsupportedVersion`,
+`Internal`. Логи содержат event code, build/protocol version и усечённый salted
+identifier; ciphertext и полный network graph не логируются.
+
+## 10. Platform constraints
+
+- Google Play services — dependency Nearby adapter; отсутствие/несовместимость
+  должно иметь явное состояние.
+- Android background и radio policies не гарантируют непрерывный relay.
+- Runtime permissions различаются по SDK: Bluetooth/Wi-Fi/location permissions
+  определяются по официальной документации для зафиксированного target SDK.
+- Wi-Fi Direct требует `INTERNET` permission для local Java sockets, хотя
+  интернет-соединение не требуется; permission нельзя трактовать как сетевую
+  зависимость продукта.
+- Device/vendor radio behaviour проверяется hardware matrix, не эмулятором.
+
+## 11. Post-MVP evolution
+
+`RoutingPolicy` и `MeshTransport` являются точками расширения для link-quality
+score, multipath, failover между adapters и более эффективного routing. Это не
+меняет E2E encryption, envelope identity, durable queue и trust boundaries.

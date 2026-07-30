@@ -1,0 +1,11 @@
+interface:
+  display_name: "officialskills-openai-security-best-practices"
+  short_description: "Perform language and framework specific security best-practice reviews and suggest improvements. Trigger only when the user explicitly requests security best practices guidance, a security review/report, or secure-by-default coding help. T..."
+  default_prompt: |
+    Use $officialskills-openai-security-best-practices when the task matches this skill: Perform language and framework specific security best-practice reviews and suggest improvements. Trigger only when the user explicitly requests security best practices guidance, a security review/report, or secure-by-default coding help. T....
+    Read the preserved source under `../main/` when additional context is needed.
+    Follow active project instructions and verify local changes before handoff.
+    Do not overwrite existing skills or mutate external systems unless the user explicitly requested that scope.
+
+policy:
+  allow_implicit_invocation: false

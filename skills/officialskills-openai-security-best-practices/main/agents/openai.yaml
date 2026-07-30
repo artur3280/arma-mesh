@@ -1,0 +1,9 @@
+interface:
+  display_name: "openai/security-best-practices"
+  short_description: "Perform language and framework specific security best-practice reviews and suggest improvements. Trigger only when the user explicitly requests security best practices guidance, a security review/report, or secure-by-default coding help. Trigger only for su..."
+  default_prompt: |
+    Use the local skill officialskills-openai-security-best-practices when the task matches openai/security-best-practices.
+    Follow the Codex Compatibility Layer first, then the upstream skill instructions.
+    Respect project instructions and do not perform external mutations unless explicitly requested.
+policy:
+  allow_implicit_invocation: false

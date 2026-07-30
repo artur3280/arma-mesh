@@ -1,0 +1,29 @@
+{
+  "generated_at": "2026-05-31T15:51:50.505Z",
+  "skill_id": "trail-of-bits-crypto-protocol-diagram",
+  "status": "reviewed",
+  "checks": {
+    "frontmatter": true,
+    "description": true,
+    "codex_compatibility_layer": true,
+    "activation": true,
+    "workflow": true,
+    "safety": true,
+    "validation": true,
+    "handoff": false,
+    "scripts": false,
+    "references": false,
+    "assets": false
+  },
+  "missing_sections": [
+    "handoff"
+  ],
+  "improvements_applied": [
+    "documented missing operational sections: handoff",
+    "documented that no references/resources directory was present",
+    "documented that no executable scripts were present",
+    "created provider-specific Codex folder while preserving the previous root skill under main/",
+    "added provider manifest with install-after-push policy and pre-provider review gate"
+  ],
+  "provider_distribution_allowed": true
+}

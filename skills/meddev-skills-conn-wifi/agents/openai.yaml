@@ -1,0 +1,11 @@
+interface:
+  display_name: "meddev-skills-conn-wifi"
+  short_description: "Codex-adapted local copy of skills-hub.ai skill \"CONN-WIFI\". Secure and robust WiFi connectivity for medical devices: WPA3/enterprise auth, certificate management, coexistence, resilience, and hospital network integration."
+  default_prompt: |
+    Use $meddev-skills-conn-wifi when the task matches this skill: Codex-adapted local copy of skills-hub.ai skill "CONN-WIFI". Secure and robust WiFi connectivity for medical devices: WPA3/enterprise auth, certificate management, coexistence, resilience, and hospital network integration..
+    Read the local `SKILL.md` and bundled resources only as needed.
+    Follow active project instructions and verify local changes before handoff.
+    Do not overwrite existing skills or mutate external systems unless the user explicitly requested that scope.
+
+policy:
+  allow_implicit_invocation: false

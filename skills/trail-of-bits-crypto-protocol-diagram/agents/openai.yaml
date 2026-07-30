@@ -1,0 +1,11 @@
+interface:
+  display_name: "trail-of-bits-crypto-protocol-diagram"
+  short_description: "Codex-adapted local copy of skills-hub.ai skill \"crypto-protocol-diagram\". Extracts protocol message flow from source code, RFCs, academic papers, pseudocode, informal prose, ProVerif (.pv), or Tamarin (.spthy) models and generates Mermaid..."
+  default_prompt: |
+    Use $trail-of-bits-crypto-protocol-diagram when the task matches this skill: Codex-adapted local copy of skills-hub.ai skill "crypto-protocol-diagram". Extracts protocol message flow from source code, RFCs, academic papers, pseudocode, informal prose, ProVerif (.pv), or Tamarin (.spthy) models and generates Mermaid....
+    Read the local `SKILL.md` and bundled resources only as needed.
+    Follow active project instructions and verify local changes before handoff.
+    Do not overwrite existing skills or mutate external systems unless the user explicitly requested that scope.
+
+policy:
+  allow_implicit_invocation: false

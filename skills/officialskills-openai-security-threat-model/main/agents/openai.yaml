@@ -1,0 +1,9 @@
+interface:
+  display_name: "openai/security-threat-model"
+  short_description: "Repository-grounded threat modeling that enumerates trust boundaries, assets, attacker capabilities, abuse paths, and mitigations, and writes a concise Markdown threat model. Trigger only when the user explicitly asks to threat model a codebase or path, enu..."
+  default_prompt: |
+    Use the local skill officialskills-openai-security-threat-model when the task matches openai/security-threat-model.
+    Follow the Codex Compatibility Layer first, then the upstream skill instructions.
+    Respect project instructions and do not perform external mutations unless explicitly requested.
+policy:
+  allow_implicit_invocation: false

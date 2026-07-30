@@ -1,0 +1,8 @@
+{
+  "provider": "cursor",
+  "model": "auto",
+  "entrypoint": "SKILL.md",
+  "source": "../main",
+  "rule": ".cursor/rules/skill.mdc",
+  "generated_at": "2026-05-31T16:22:41.894Z"
+}

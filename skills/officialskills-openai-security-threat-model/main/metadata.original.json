@@ -1,0 +1,28 @@
+{
+  "slug": "openai/security-threat-model",
+  "name": "security-threat-model",
+  "description": "Performs AppSec-grade threat modeling on a specific repository or code path.",
+  "owner": "openai",
+  "category": "security",
+  "localMarkdownPath": "/skills-markdown/openai/security-threat-model.md",
+  "about": "Performs AppSec-grade threat modeling on a specific repository or code path. Maps trust boundaries, assets, entry points, and attacker capabilities, then enumerates concrete abuse paths with likelihood and impact ratings. Outputs a structured Markdown threat model file grounded in evidence from the repo.",
+  "useCases": [
+    "Threat modeling a web API before a security review",
+    "Mapping trust boundaries in a multi-service backend",
+    "Identifying abuse paths for file upload or parser endpoints",
+    "Generating a threat model doc for a pentest scope",
+    "Auditing attacker capabilities for an internet-exposed admin interface"
+  ],
+  "whyItsUseful": "Instead of working through a generic STRIDE checklist manually, this skill anchors every threat to actual code paths and components in the repo, so the output reflects your system rather than a template.",
+  "tags": [
+    "security",
+    "community"
+  ],
+  "source": "officialskills.sh",
+  "officialskillsUrl": "https://officialskills.sh/openai/skills/security-threat-model",
+  "githubUrl": "https://github.com/openai/skills/tree/main/skills/.curated/security-threat-model",
+  "snapshotSlug": "officialskills-openai-security-threat-model",
+  "frontmatterName": "security-threat-model",
+  "frontmatterDescription": "Repository-grounded threat modeling that enumerates trust boundaries, assets, attacker capabilities, abuse paths, and mitigations, and writes a concise Markdown threat model. Trigger only when the user explicitly asks to threat model a codebase or path, enumerate threats/abuse paths, or perform AppSec threat modeling. Do not trigger for general architecture summaries, code review, or non-security design work.",
+  "copiedFrom": ".cache/officialskills-repos/openai-skills-main/skills/.curated/security-threat-model"
+}

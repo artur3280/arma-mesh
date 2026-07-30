@@ -1,0 +1,86 @@
+{
+  "id": "cmpgg9rrf005870kjmqjixxdv",
+  "slug": "meddev-skills-conn-wifi",
+  "name": "CONN-WIFI",
+  "description": "Secure and robust WiFi connectivity for medical devices: WPA3/enterprise auth, certificate management, coexistence, resilience, and hospital network integration.",
+  "category": {
+    "name": "Build",
+    "slug": "build"
+  },
+  "industry": {
+    "value": "HEALTHCARE",
+    "slug": "healthcare",
+    "name": "Healthcare"
+  },
+  "author": {
+    "username": "skills-hub",
+    "avatarUrl": null,
+    "trustLevel": "TRUSTED"
+  },
+  "status": "PUBLISHED",
+  "visibility": "PUBLIC",
+  "platforms": [
+    "CLAUDE_CODE"
+  ],
+  "permissions": [],
+  "qualityScore": null,
+  "aiQualityScore": 80,
+  "qualityBreakdown": {
+    "coherence": 20,
+    "specificity": 20,
+    "completeness": 20,
+    "usefulness": 20
+  },
+  "aiSecurityVerdict": "PASS",
+  "securityGrade": null,
+  "sourceRepoUrl": null,
+  "sourceVerified": false,
+  "sdlcPhase": null,
+  "installCount": 0,
+  "likeCount": 0,
+  "userLiked": false,
+  "userBookmarked": false,
+  "avgRating": null,
+  "reviewCount": 0,
+  "latestVersion": "1.0.0",
+  "isCertified": false,
+  "tags": [
+    "meddev-skills"
+  ],
+  "isComposition": false,
+  "org": null,
+  "forkedFrom": null,
+  "forkCount": 0,
+  "isOfficial": false,
+  "isSigned": false,
+  "hasMemory": false,
+  "isCurrent": true,
+  "lastFreshnessCheckAt": "2026-05-26T16:30:07.982Z",
+  "freshnessReason": null,
+  "examples": null,
+  "externalSource": {
+    "slug": "meddev-skills",
+    "name": "Medical Device Skills",
+    "githubUrl": "https://github.com/AminAlam/meddev-agent-skills"
+  },
+  "signing": null,
+  "createdAt": "2026-05-22T04:59:17.067Z",
+  "updatedAt": "2026-05-27T02:12:31.832Z",
+  "instructions": "# WiFi for Medical Devices\n\n## Purpose\nSecure and robust WiFi connectivity for medical devices: WPA3/enterprise auth, certificate management, coexistence, resilience, and hospital network integration.\n\n## When to Apply\n- Adding or modifying WiFi connectivity, security settings, or cert handling.\n- Hospital/enterprise deployments; PHI transport over WiFi.\n\n## Requirements (testable)\n1. Security Mode: Prefer WPA3 (SAE/Enterprise); if WPA2-Enterprise, enforce strong EAP (e.g., TLS/TTLS) and server cert validation. Rationale: confidentiality/integrity.\n2. Certificate Management: Validate server certificates (chain/expiry/CRL/OCSP where feasible); store client cert/keys securely; support rotation. Rationale: trust assurance.\n3. Network Resilience: Implement reconnect with backoff; detect captive portals and fail closed for clinical data paths. Rationale: availability without unsafe fallback.\n4. Coexistence: Configure to minimize interference with BLE/critical comms; test latency/jitter impact. Rationale: performance and safety timing.\n5. Power Considerations: Manage DTIM/listen intervals; avoid unnecessary scans; document impact on battery. Rationale: power budget.\n6. PHI Handling: Always transport PHI over TLS 1.3 (or strong 1.2) on top of WiFi; do not rely solely on link-layer security. Rationale: defense in depth.\n7. Logging: Log association/auth failures and disconnect reasons without leaking sensitive credentials; rate-limit logs. Rationale: diagnostics without leakage.\n\n## Recommended Practices\n- Use per-device credentials; avoid shared PSKs in clinical deployments.\n- Prefer wired/Ethernet fallback for critical fixed devices when possible.\n- Cache known-good networks; avoid auto-connecting to open SSIDs.\n- Align WiFi channel/power config with hospital policies.\n\n## Patterns\nServer cert validation (pseudocode):\n```c\n// REQ-WIFI-CERT-01; TEST-WIFI-05\nbool validate_server_cert(cert_t *c) {\n    return chain_ok(c) && !expired(c) && ocsp_good(c);\n}\n```\n\nReconnect with backoff:\n```c\n// REQ-WIFI-RESIL-02; TEST-WIFI-07\nfor (int i = 0; i < MAX_RETRIES; i++) {\n    if (wifi_connect()) break;\n    sleep_ms(100 * (1 << i)); // capped elsewhere\n}\n```\n\nPHI only over TLS:\n```c\n// REQ-WIFI-PHI-03; TEST-WIFI-09\nint send_phi(const uint8_t *buf, size_t len) {\n    if (!tls_session_ready()) return -1;\n    return tls_send(buf, len);\n}\n```\n\n## Anti-Patterns (risks)\n- Using WPA2-PSK with shared keys in hospitals -> risk: credential sprawl, MITM.\n- Skipping server cert validation -> risk: rogue AP/evil twin.\n- Sending PHI over plaintext HTTP on “secured” WiFi -> risk: data exposure.\n- Infinite aggressive reconnect loop -> risk: power drain, DoS on AP.\n- Ignoring coexistence -> risk: BLE control path jitter/drops.\n\n## Verification Checklist\n- [ ] WPA3 or strong WPA2-Enterprise configured; server cert validation enforced.\n- [ ] Client creds/certs stored securely; rotation supported/tested.\n- [ ] Reconnect/backoff implemented; captive portal detection fails closed for clinical data.\n- [ ] Coexistence tested (WiFi + BLE/critical comms); parameters tuned.\n- [ ] PHI only over TLS; link-layer security not sole control.\n- [ ] Logs capture association/auth failures without sensitive data; rate-limited.\n- [ ] Power impact assessed (DTIM, scans) and within budget.\n\n## Traceability\n- Requirements `REQ-WIFI-###` linked to tests `TEST-WIFI-###`; map to cybersecurity risks.\n\n## References\n- Wi-Fi Alliance WPA3 specifications.\n- NIST SP 800-153 (WLAN security); informative.\n- FDA Cybersecurity Premarket Guidance; IEC 60601-1-2 (EMC/coexistence).\n\n## Changelog\n- 1.0.0 (2026-01-04): Initial WiFi medical connectivity skill with security, cert, and coexistence guidance.\n\n## Audit History\n- **2026-01-04**: Audit performed. Verified:\n  - WPA3 references to Wi-Fi Alliance specifications accurate\n  - NIST SP 800-153 (WLAN security) correctly referenced as informative\n  - IEC 60601-1-2 reference appropriate for EMC/coexistence",
+  "githubRepoUrl": "https://github.com/AminAlam/meddev-agent-skills",
+  "memory": null,
+  "examplesMd": null,
+  "calibration": null,
+  "versions": [
+    {
+      "id": "cmpgg9rsl005970kjodvasx3b",
+      "version": "1.0.0",
+      "changelog": null,
+      "contentHash": null,
+      "qualityScore": null,
+      "createdAt": "2026-05-22T04:59:17.109Z"
+    }
+  ],
+  "composition": null,
+  "media": []
+}

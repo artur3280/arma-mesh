@@ -1,0 +1,13 @@
+---
+description: "Codex-adapted local copy of skills-hub.ai skill \"crypto-protocol-diagram\". Extracts protocol message flow from source code, RFCs, academic papers, pseudocode, informal prose, ProVerif (.pv), or Tamarin (.spthy) models and generates Mermaid sequenceDiagrams..."
+alwaysApply: false
+---
+
+# Trail Of Bits Crypto Protocol Diagram
+
+Use this Cursor rule when the request matches `trail-of-bits-crypto-protocol-diagram`.
+
+Cursor model: auto.
+
+Read `../main/SKILL.md` only as needed, prefer bundled provider-local resources
+when available, follow project rules first, and validate before handoff.

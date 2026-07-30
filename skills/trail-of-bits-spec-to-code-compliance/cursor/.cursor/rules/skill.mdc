@@ -1,0 +1,13 @@
+---
+description: "Codex-adapted local copy of skills-hub.ai skill \"spec-to-code-compliance\". Verifies code implements exactly what documentation specifies for blockchain audits. Use when comparing code against whitepapers, finding gaps between specs and implementation, or pe..."
+alwaysApply: false
+---
+
+# Trail Of Bits Spec To Code Compliance
+
+Use this Cursor rule when the request matches `trail-of-bits-spec-to-code-compliance`.
+
+Cursor model: auto.
+
+Read `../main/SKILL.md` only as needed, prefer bundled provider-local resources
+when available, follow project rules first, and validate before handoff.

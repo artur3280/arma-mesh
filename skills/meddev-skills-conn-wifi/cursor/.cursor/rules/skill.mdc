@@ -1,0 +1,13 @@
+---
+description: "Codex-adapted local copy of skills-hub.ai skill \"CONN-WIFI\". Secure and robust WiFi connectivity for medical devices: WPA3/enterprise auth, certificate management, coexistence, resilience, and hospital network integration."
+alwaysApply: false
+---
+
+# Meddev Skills Conn Wifi
+
+Use this Cursor rule when the request matches `meddev-skills-conn-wifi`.
+
+Cursor model: auto.
+
+Read `../main/SKILL.md` only as needed, prefer bundled provider-local resources
+when available, follow project rules first, and validate before handoff.

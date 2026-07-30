@@ -1,0 +1,28 @@
+{
+  "slug": "openai/security-best-practices",
+  "name": "security-best-practices",
+  "description": "Reviews Python, JavaScript/TypeScript, and Go codebases for security vulnerabilities using language- and framework-specific guidance.",
+  "owner": "openai",
+  "category": "security",
+  "localMarkdownPath": "/skills-markdown/openai/security-best-practices.md",
+  "about": "Reviews Python, JavaScript/TypeScript, and Go codebases for security vulnerabilities using language- and framework-specific guidance. Operates in three modes: writing secure-by-default code, passively flagging critical issues during development, or generating a prioritized vulnerability report on request.",
+  "useCases": [
+    "Auditing a Flask API for common Python web security issues before a production deploy",
+    "Generating a severity-ranked vulnerability report for a Node.js Express app",
+    "Writing new Go HTTP handlers with secure defaults already applied",
+    "Catching hardcoded secrets or missing input validation while adding features to an existing TypeScript project",
+    "Getting a fix for a specific CVE-class issue with an explanation tied to the relevant security guidance"
+  ],
+  "whyItsUseful": "Instead of manually cross-referencing OWASP docs and framework-specific advisories, it loads the right reference material for your exact stack and applies it directly to your code.",
+  "tags": [
+    "security",
+    "community"
+  ],
+  "source": "officialskills.sh",
+  "officialskillsUrl": "https://officialskills.sh/openai/skills/security-best-practices",
+  "githubUrl": "https://github.com/openai/skills/tree/main/skills/.curated/security-best-practices",
+  "snapshotSlug": "officialskills-openai-security-best-practices",
+  "frontmatterName": "security-best-practices",
+  "frontmatterDescription": "Perform language and framework specific security best-practice reviews and suggest improvements. Trigger only when the user explicitly requests security best practices guidance, a security review/report, or secure-by-default coding help. Trigger only for supported languages (python, javascript/typescript, go). Do not trigger for general code review, debugging, or non-security tasks.",
+  "copiedFrom": ".cache/officialskills-repos/openai-skills-main/skills/.curated/security-best-practices"
+}

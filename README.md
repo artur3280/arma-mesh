@@ -82,6 +82,28 @@ BLE/Wi-Fi Direct адаптеры не входят в обязательный 
 - [Runbook демонстрации](docs/canonical/10-demo-runbook.md)
 - [Architecture Decision Records](docs/adr/README.md)
 
+## Codex project skills
+
+Проектные skills для Codex подключены напрямую в этом репозитории:
+
+```text
+skills/<skill-name>/SKILL.md
+```
+
+Подключённые skills:
+
+- `meddev-skills-conn-wifi`
+- `network-engineer`
+- `trail-of-bits-crypto-protocol-diagram`
+- `trail-of-bits-spec-to-code-compliance`
+- `officialskills-openai-security-threat-model`
+- `officialskills-openai-security-best-practices`
+
+Codex-агент использует эти project-local skills при работе из корня проекта
+или когда этот каталог добавлен как рабочий root. Если skills добавлены во
+время уже открытой сессии, начните новый turn/сессию, чтобы каталог skills был
+переиндексирован.
+
 ## Текущий статус
 
 `Documentation-ready / Implementation not started`.

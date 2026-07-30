@@ -1,0 +1,13 @@
+---
+description: "Perform language and framework specific security best-practice reviews and suggest improvements. Trigger only when the user explicitly requests security best practices guidance, a security review/report, or secure-by-default coding help. Trigger only for su..."
+alwaysApply: false
+---
+
+# Officialskills Openai Security Best Practices
+
+Use this Cursor rule when the request matches `officialskills-openai-security-best-practices`.
+
+Cursor model: auto.
+
+Read `../main/SKILL.md` only as needed, prefer bundled provider-local resources
+when available, follow project rules first, and validate before handoff.

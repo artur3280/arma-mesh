@@ -1,0 +1,13 @@
+---
+description: "Expert network engineer specializing in modern cloud networking,"
+alwaysApply: false
+---
+
+# Network Engineer
+
+Use this Cursor rule when the request matches `network-engineer`.
+
+Cursor model: auto.
+
+Read `../main/SKILL.md` only as needed, prefer bundled provider-local resources
+when available, follow project rules first, and validate before handoff.

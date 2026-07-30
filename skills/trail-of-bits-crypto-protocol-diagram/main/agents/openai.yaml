@@ -1,0 +1,7 @@
+interface:
+  display_name: "Crypto Protocol Diagram"
+  short_description: "Extracts protocol message flow from source code, RFCs, academic papers, pseudocode, informal prose, ProVerif (.pv), or Tamarin (.spthy) models and ge…"
+  default_prompt: "Use $trail-of-bits-crypto-protocol-diagram when the task matches this skill: Extracts protocol message flow from source code, RFCs, academic papers, pseudocode, informal prose, ProVerif (.pv), or Tamarin (.spthy) models and generates Mermaid sequenceDiagrams with cryptographic annotations. Use when diagramming a crypto protocol, visua…. Apply the Codex compatibility layer, project source-of-truth rules, and verifica…"
+
+policy:
+  allow_implicit_invocation: false

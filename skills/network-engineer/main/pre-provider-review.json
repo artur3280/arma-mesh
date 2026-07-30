@@ -1,0 +1,32 @@
+{
+  "generated_at": "2026-05-31T15:50:16.429Z",
+  "skill_id": "network-engineer",
+  "status": "reviewed",
+  "checks": {
+    "frontmatter": true,
+    "description": true,
+    "codex_compatibility_layer": false,
+    "activation": true,
+    "workflow": false,
+    "safety": false,
+    "validation": false,
+    "handoff": true,
+    "scripts": false,
+    "references": false,
+    "assets": false
+  },
+  "missing_sections": [
+    "codex_compatibility_layer",
+    "workflow",
+    "safety",
+    "validation"
+  ],
+  "improvements_applied": [
+    "documented missing operational sections: codex_compatibility_layer, workflow, safety, validation",
+    "documented that no references/resources directory was present",
+    "documented that no executable scripts were present",
+    "created provider-specific Codex folder while preserving the previous root skill under main/",
+    "added provider manifest with install-after-push policy and pre-provider review gate"
+  ],
+  "provider_distribution_allowed": true
+}

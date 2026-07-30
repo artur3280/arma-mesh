@@ -1,0 +1,30 @@
+{
+  "generated_at": "2026-05-31T15:49:43.444Z",
+  "skill_id": "meddev-skills-conn-wifi",
+  "status": "reviewed",
+  "checks": {
+    "frontmatter": true,
+    "description": true,
+    "codex_compatibility_layer": true,
+    "activation": true,
+    "workflow": false,
+    "safety": true,
+    "validation": true,
+    "handoff": false,
+    "scripts": false,
+    "references": false,
+    "assets": false
+  },
+  "missing_sections": [
+    "workflow",
+    "handoff"
+  ],
+  "improvements_applied": [
+    "documented missing operational sections: workflow, handoff",
+    "documented that no references/resources directory was present",
+    "documented that no executable scripts were present",
+    "created provider-specific Codex folder while preserving the previous root skill under main/",
+    "added provider manifest with install-after-push policy and pre-provider review gate"
+  ],
+  "provider_distribution_allowed": true
+}

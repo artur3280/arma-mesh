@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "skill_id": "network-engineer",
+  "source_format": "existing-skill",
+  "source_location": "main/",
+  "pre_provider_review": {
+    "required": true,
+    "status": "reviewed",
+    "review_path": "main/PRE_PROVIDER_REVIEW.md",
+    "improvements_path": "main/PROVIDER_IMPROVEMENTS.md",
+    "machine_report_path": "main/pre-provider-review.json",
+    "improvements_applied": [
+      "documented missing operational sections: codex_compatibility_layer, workflow, safety, validation",
+      "documented that no references/resources directory was present",
+      "documented that no executable scripts were present",
+      "created provider-specific Codex folder while preserving the previous root skill under main/",
+      "added provider manifest with install-after-push policy and pre-provider review gate"
+    ]
+  },
+  "default_provider": "codex",
+  "adapted_providers": [
+    "codex",
+    "cursor"
+  ],
+  "last_adapted_at": "2026-05-31T16:22:38.314Z",
+  "adaptation_status": {
+    "codex": "ready",
+    "cursor": "ready"
+  },
+  "installation_policy": {
+    "install_after_successful_push": true,
+    "overwrite_existing_skills": false,
+    "copy_provider_entrypoint_to_root_for_codex_index": true
+  },
+  "provider_details": {
+    "cursor": {
+      "model": "auto",
+      "entrypoint": "cursor/SKILL.md",
+      "rule": "cursor/.cursor/rules/skill.mdc",
+      "config": "cursor/cursor-provider.json",
+      "generated_at": "2026-05-31T16:22:38.314Z"
+    }
+  }
+}

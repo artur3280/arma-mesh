@@ -1,0 +1,29 @@
+{
+  "generated_at": "2026-05-31T15:51:51.931Z",
+  "skill_id": "trail-of-bits-spec-to-code-compliance",
+  "status": "reviewed",
+  "checks": {
+    "frontmatter": true,
+    "description": true,
+    "codex_compatibility_layer": true,
+    "activation": true,
+    "workflow": false,
+    "safety": true,
+    "validation": true,
+    "handoff": true,
+    "scripts": false,
+    "references": false,
+    "assets": false
+  },
+  "missing_sections": [
+    "workflow"
+  ],
+  "improvements_applied": [
+    "documented missing operational sections: workflow",
+    "documented that no references/resources directory was present",
+    "documented that no executable scripts were present",
+    "created provider-specific Codex folder while preserving the previous root skill under main/",
+    "added provider manifest with install-after-push policy and pre-provider review gate"
+  ],
+  "provider_distribution_allowed": true
+}

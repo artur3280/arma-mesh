@@ -1,0 +1,7 @@
+interface:
+  display_name: "Spec TO Code Compliance"
+  short_description: "Verifies code implements exactly what documentation specifies for blockchain audits. Use when comparing code against whitepapers, finding gaps betwee…"
+  default_prompt: "Use $trail-of-bits-spec-to-code-compliance when the task matches this skill: Verifies code implements exactly what documentation specifies for blockchain audits. Use when comparing code against whitepapers, finding gaps between specs and implementation, or performing compliance checks for protocol implementations.. Apply the Codex compatibility layer, project source-of-truth rules, and verification checklist before…"
+
+policy:
+  allow_implicit_invocation: false

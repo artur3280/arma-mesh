@@ -1,0 +1,11 @@
+interface:
+  display_name: "officialskills-openai-security-threat-model"
+  short_description: "Repository-grounded threat modeling that enumerates trust boundaries, assets, attacker capabilities, abuse paths, and mitigations, and writes a concise Markdown threat model. Trigger only when the user explicitly asks to threat model a cod..."
+  default_prompt: |
+    Use $officialskills-openai-security-threat-model when the task matches this skill: Repository-grounded threat modeling that enumerates trust boundaries, assets, attacker capabilities, abuse paths, and mitigations, and writes a concise Markdown threat model. Trigger only when the user explicitly asks to threat model a cod....
+    Read the local `SKILL.md` and bundled resources only as needed.
+    Follow active project instructions and verify local changes before handoff.
+    Do not overwrite existing skills or mutate external systems unless the user explicitly requested that scope.
+
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,7 @@
+interface:
+  display_name: "CONN WIFI"
+  short_description: "Secure and robust WiFi connectivity for medical devices: WPA3/enterprise auth, certificate management, coexistence, resilience, and hospital network…"
+  default_prompt: "Use $meddev-skills-conn-wifi when the task matches this skill: Secure and robust WiFi connectivity for medical devices: WPA3/enterprise auth, certificate management, coexistence, resilience, and hospital network integration.. Apply the Codex compatibility layer, project source-of-truth rules, and verification checklist before final delivery."
+
+policy:
+  allow_implicit_invocation: false

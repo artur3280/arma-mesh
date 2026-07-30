@@ -1,0 +1,30 @@
+{
+  "generated_at": "2026-05-31T15:50:39.971Z",
+  "skill_id": "officialskills-openai-security-best-practices",
+  "status": "reviewed",
+  "checks": {
+    "frontmatter": true,
+    "description": true,
+    "codex_compatibility_layer": true,
+    "activation": false,
+    "workflow": true,
+    "safety": false,
+    "validation": false,
+    "handoff": true,
+    "scripts": false,
+    "references": true,
+    "assets": false
+  },
+  "missing_sections": [
+    "activation",
+    "safety",
+    "validation"
+  ],
+  "improvements_applied": [
+    "documented missing operational sections: activation, safety, validation",
+    "documented that no executable scripts were present",
+    "created provider-specific Codex folder while preserving the previous root skill under main/",
+    "added provider manifest with install-after-push policy and pre-provider review gate"
+  ],
+  "provider_distribution_allowed": true
+}

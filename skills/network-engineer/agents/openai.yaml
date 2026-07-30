@@ -1,0 +1,11 @@
+interface:
+  display_name: "network-engineer"
+  short_description: "Expert network engineer specializing in modern cloud networking,"
+  default_prompt: |
+    Use $network-engineer when the task matches this skill: Expert network engineer specializing in modern cloud networking,.
+    Read the local `SKILL.md` and bundled resources only as needed.
+    Follow active project instructions and verify local changes before handoff.
+    Do not overwrite existing skills or mutate external systems unless the user explicitly requested that scope.
+
+policy:
+  allow_implicit_invocation: false

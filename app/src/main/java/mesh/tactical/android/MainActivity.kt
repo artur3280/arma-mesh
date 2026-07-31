@@ -36,6 +36,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import androidx.core.content.ContextCompat
@@ -545,7 +548,7 @@ private fun QrDialog(payload: String, onDismiss: () -> Unit) {
         text = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 bitmap?.let {
-                    Image(bitmap = it.asImageBitmap(), contentDescription = stringResource(R.string.nodes_my_qr), modifier = Modifier.size(220.dp))
+                    Image(bitmap = it.asImageBitmap(), contentDescription = stringResource(R.string.nodes_my_qr), modifier = Modifier.size(280.dp), filterQuality = FilterQuality.None)
                 }
                 Text(stringResource(R.string.qr_hint), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
             }
@@ -582,7 +585,13 @@ private fun Metric(label: String, value: String) {
 
 private fun rememberQrBitmap(payload: String): Bitmap? {
     return try {
-        val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 480, 480)
+        val matrix = QRCodeWriter().encode(
+            payload,
+            BarcodeFormat.QR_CODE,
+            640,
+            640,
+            mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M, EncodeHintType.MARGIN to 3),
+        )
         val bmp = Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
         for (x in 0 until matrix.width) {
             for (y in 0 until matrix.height) {

@@ -113,6 +113,10 @@ Codex-агент использует эти project-local skills при раб�
 
 `Android + mesh-core working prototype / physical-device and security gates pending`.
 
+Последний стендовый APK: `build/apk/tactical-mesh-debug-0.1.1.apk`.
+Результаты QR/Nearby проверки и product-readiness audit находятся в
+`docs/implementation/`.
+
 До статуса product-ready необходимо закрыть все P0-gates из документа качества,
 включая hardware-испытания, криптографическую проверку, battery/thermal тесты,
 dependency/licensing review и воспроизводимую сборку.

@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.google.android.gms.nearby.Nearby
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.nearby.connection.AdvertisingOptions
 import com.google.android.gms.nearby.connection.ConnectionInfo
 import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback
@@ -99,8 +101,6 @@ data class MeshUiState(
     val error: String? = null,
 )
 
-private data class ScannedPeer(val deviceId: String, val callsign: String, val token: String, val pairKey: String)
-
 private fun randomToken(bytes: Int = 16): String = ByteArray(bytes).also(SecureRandom()::nextBytes)
     .let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
 
@@ -142,7 +142,9 @@ class MeshRuntime(context: Context, private val callsign: String) {
     private val seenFrames = ConcurrentHashMap.newKeySet<String>()
     private val contactKeys = ConcurrentHashMap<String, String>()
     private val pendingKeys = ConcurrentHashMap<String, String>()
-    @Volatile private var scannedPeer: ScannedPeer? = null
+    @Volatile private var scannedPeer: PairingQrData? = null
+    @Volatile private var advertisingActive = false
+    @Volatile private var discoveryActive = false
 
     private val _state = MutableStateFlow(
         MeshUiState(callsign, deviceId, "Nearby • $discoveryToken", contacts = emptyList())
@@ -160,21 +162,34 @@ class MeshRuntime(context: Context, private val callsign: String) {
     }
 
     private fun startRadio() {
+        if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(appContext) != ConnectionResult.SUCCESS) {
+            stopRadio("Сервіси Google Play недоступні або потребують оновлення")
+            return
+        }
         client.stopAdvertising()
         client.stopDiscovery()
+        advertisingActive = false
+        discoveryActive = false
         val advertising = AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
         val discovery = DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
         client.startAdvertising(discoveryToken, SERVICE_ID, lifecycle, advertising)
-            .addOnSuccessListener { _state.update { it.copy(transportHealthy = true, error = null) } }
-            .addOnFailureListener { fail("Не вдалося увімкнути оголошення", it) }
+            .addOnSuccessListener { advertisingActive = true; updateRadioState() }
+            .addOnFailureListener { advertisingActive = false; fail("Не вдалося увімкнути оголошення", it) }
         client.startDiscovery(SERVICE_ID, discoveryCallback, discovery)
-            .addOnSuccessListener { _state.update { it.copy(transportHealthy = true, error = null) } }
-            .addOnFailureListener { fail("Не вдалося запустити пошук вузлів", it) }
+            .addOnSuccessListener { discoveryActive = true; updateRadioState() }
+            .addOnFailureListener { discoveryActive = false; fail("Не вдалося запустити пошук вузлів", it) }
+    }
+
+    private fun updateRadioState() {
+        val healthy = advertisingActive && discoveryActive
+        _state.update { it.copy(transportHealthy = healthy, error = if (healthy) null else it.error) }
     }
 
     private fun stopRadio(reason: String? = null) {
         client.stopAdvertising()
         client.stopDiscovery()
+        advertisingActive = false
+        discoveryActive = false
         connectedEndpoints.toList().forEach(client::disconnectFromEndpoint)
         connectedEndpoints.clear()
         _state.update { it.copy(transportHealthy = false, activeLinks = 0, error = reason) }
@@ -185,7 +200,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
             discovered[info.endpointName] = endpointId
             val target = scannedPeer
             val known = contacts.values.any { it.trusted && it.address == info.endpointName }
-            if ((target != null && target.token == info.endpointName) || known) {
+            if ((target != null && target.discoveryToken == info.endpointName) || known) {
                 client.requestConnection(discoveryToken, endpointId, lifecycle)
                     .addOnFailureListener { fail("Не вдалося підключитися до QR-вузла", it) }
             }
@@ -304,17 +319,19 @@ class MeshRuntime(context: Context, private val callsign: String) {
     }
 
     fun requestOwnPairingPayload(): String {
-        val encoded = JSONObject().apply {
-            put("v", PROTOCOL_VERSION); put("deviceId", deviceId); put("callsign", callsign); put("token", discoveryToken); put("pairKey", pairKey)
-            put("expiresAt", System.currentTimeMillis() + QR_VALIDITY_MS)
-        }.toString().toByteArray().let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
-        return "tactical:$encoded"
+        return PairingQrCodec.encode(PairingQrData(
+            deviceId = deviceId,
+            callsign = callsign,
+            discoveryToken = discoveryToken,
+            pairKey = pairKey,
+            expiresAtEpochMs = System.currentTimeMillis() + QR_VALIDITY_MS,
+        ))
     }
 
     fun proposePairing(raw: String): PendingPairingProposal? {
         val parsed = parseQr(raw) ?: return null
         scannedPeer = parsed
-        discovered[parsed.token]?.let { endpointId ->
+        discovered[parsed.discoveryToken]?.let { endpointId ->
             client.requestConnection(discoveryToken, endpointId, lifecycle)
                 .addOnFailureListener { fail("Не вдалося підключитися до QR-вузла", it) }
         }
@@ -322,14 +339,8 @@ class MeshRuntime(context: Context, private val callsign: String) {
         return PendingPairingProposal(parsed.deviceId, parsed.callsign, "Пошук Nearby", shortSas(deviceId, parsed.deviceId))
     }
 
-    private fun parseQr(raw: String): ScannedPeer? = runCatching {
-        val encoded = raw.trim().removePrefix("tactical:")
-        require(raw.trim().startsWith("tactical:"))
-        val root = JSONObject(String(Base64.getUrlDecoder().decode(encoded), Charsets.UTF_8))
-        require(root.getString("v") == PROTOCOL_VERSION)
-        require(root.getLong("expiresAt") >= System.currentTimeMillis())
-        ScannedPeer(root.getString("deviceId"), root.getString("callsign").take(32), root.getString("token"), root.getString("pairKey"))
-    }.getOrNull()?.takeIf { it.deviceId.length >= 8 && it.callsign.isNotBlank() && it.token.length >= 8 && it.pairKey.length >= 32 && it.deviceId != deviceId }
+    private fun parseQr(raw: String): PairingQrData? = PairingQrCodec.decode(raw)
+        ?.takeIf { it.deviceId != deviceId }
 
     fun acceptPairing(): Boolean {
         val pending = _state.value.pendingPairing ?: return false

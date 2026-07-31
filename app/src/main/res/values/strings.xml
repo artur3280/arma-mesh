@@ -18,7 +18,9 @@
     <string name="nodes_never_seen">Ще не було</string>
     <string name="nodes_my_profile">Мій вузол · %1$s</string>
     <string name="network_connected">МЕРЕЖА ДІЄ</string>
+    <string name="network_searching">ПОШУК ВУЗЛІВ</string>
     <string name="network_transport_connected">Зʼєднано з локальною мережею</string>
+    <string name="network_transport_ready">Радіоканали готові, активних з’єднань немає</string>
     <string name="network_transport_offline">Очікує доступу до мережі</string>
     <string name="network_endpoint_label">Endpoint: %1$s</string>
     <string name="metric_queued_label">Повідомлень у черзі</string>
@@ -67,8 +69,11 @@
     <string name="network_internet_detail">Не потрібен</string>
     <string name="diagnostics_title">ДІАГНОСТИКА</string>
     <string name="metric_peers_label">Активні з’єднання</string>
+    <string name="metric_discovered_label">Знайдені поруч вузли</string>
+    <string name="metric_known_discovered_label">Відомі вузли поруч</string>
     <string name="metric_trusted_contacts_label">Довірені контакти</string>
     <string name="metric_protocol_label">Протокол</string>
+    <string name="metric_last_event_label">Остання transport-подія</string>
     <string name="diagnostics_note">Діагностика не містить повідомлень, ключів, повних DeviceID або графу контактів.</string>
 
     <string name="chat_empty_title">Немає довірених контактів</string>

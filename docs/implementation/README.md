@@ -66,8 +66,8 @@ Host scenario A—R1—R2—B: relays=2, remainingHops=6, status=DELIVERED
 Debug APK для ручной установки находится в `build/apk/`. Это development
 artifact, подписанный стандартным debug key; он не является release-кандидатом.
 
-Последняя проверка QR/Nearby 0.1.1 и воспроизведённая причина исправления:
+Последняя проверка QR/Nearby 0.1.2 и воспроизведённая причина исправления:
 [`qr-nearby-fix-2026-07-31.md`](qr-nearby-fix-2026-07-31.md).
 
 Фактический аудит product-ready gates:
-[`product-readiness-audit-0.1.1.md`](product-readiness-audit-0.1.1.md).
+[`product-readiness-audit-0.1.2.md`](product-readiness-audit-0.1.2.md).

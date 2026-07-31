@@ -214,8 +214,14 @@ private fun MeshHome(callsign: String) {
                 },
                 actions = {
                     Text(
-                        stringResource(if (state.transportHealthy) R.string.network_connected else R.string.network_degraded),
-                        color = if (state.transportHealthy) TacticalGreen else Amber,
+                        stringResource(
+                            when {
+                                state.activeLinks > 0 -> R.string.network_connected
+                                state.transportHealthy -> R.string.network_searching
+                                else -> R.string.network_degraded
+                            }
+                        ),
+                        color = if (state.activeLinks > 0) TacticalGreen else Amber,
                         modifier = Modifier.padding(end = 12.dp)
                     )
                 }
@@ -296,8 +302,12 @@ private fun NetworkScreen(state: MeshUiState, onRequestPermissions: () -> Unit, 
         item {
             StatusCard(
                 stringResource(R.string.network_transport_title),
-                if (state.transportHealthy) stringResource(R.string.network_transport_connected) else stringResource(R.string.network_transport_offline),
-                if (state.transportHealthy) TacticalGreen else Amber,
+                when {
+                    state.activeLinks > 0 -> stringResource(R.string.network_transport_connected)
+                    state.transportHealthy -> stringResource(R.string.network_transport_ready)
+                    else -> stringResource(R.string.network_transport_offline)
+                },
+                if (state.activeLinks > 0) TacticalGreen else Amber,
                 Icons.Default.Send
             )
         }
@@ -319,8 +329,11 @@ private fun NetworkScreen(state: MeshUiState, onRequestPermissions: () -> Unit, 
                     Text(stringResource(R.string.diagnostics_title), color = TacticalGreen, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
                     Metric(stringResource(R.string.metric_peers_label), state.activeLinks.toString())
+                    Metric(stringResource(R.string.metric_discovered_label), state.discoveredPeers.toString())
+                    Metric(stringResource(R.string.metric_known_discovered_label), state.knownDiscoveredPeers.toString())
                     Metric(stringResource(R.string.metric_trusted_contacts_label), trustedContacts.toString())
                     Metric(stringResource(R.string.metric_protocol_label), "v1")
+                    Metric(stringResource(R.string.metric_last_event_label), state.lastTransportEvent)
                     Metric(stringResource(R.string.metric_queued_label), queued.toString())
                     Spacer(Modifier.height(8.dp))
                     Text(stringResource(R.string.network_endpoint_label, state.endpoint), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 11.sp)

@@ -2,6 +2,8 @@ package mesh.tactical.android
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.google.android.gms.nearby.Nearby
@@ -96,8 +98,11 @@ data class MeshUiState(
     val transportHealthy: Boolean = false,
     val permissionsGranted: Boolean = false,
     val activeLinks: Int = 0,
+    val discoveredPeers: Int = 0,
+    val knownDiscoveredPeers: Int = 0,
     val relayEnabled: Boolean = true,
     val relayedFrames: Int = 0,
+    val lastTransportEvent: String = "init",
     val error: String? = null,
 )
 
@@ -120,6 +125,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
     private val client: ConnectionsClient = Nearby.getConnectionsClient(appContext)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val deviceId = prefs.getString(PREFS_DEVICE_ID, null) ?: randomToken().also {
         prefs.edit().putString(PREFS_DEVICE_ID, it).apply()
@@ -139,6 +145,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
     private val endpointTokens = ConcurrentHashMap<String, String>()
     private val discovered = ConcurrentHashMap<String, String>()
     private val pendingAcks = ConcurrentHashMap<String, String>()
+    private val pendingConnectionEndpoints = ConcurrentHashMap.newKeySet<String>()
     private val seenFrames = ConcurrentHashMap.newKeySet<String>()
     private val contactKeys = ConcurrentHashMap<String, String>()
     private val pendingKeys = ConcurrentHashMap<String, String>()
@@ -166,6 +173,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
             stopRadio("Сервіси Google Play недоступні або потребують оновлення")
             return
         }
+        client.stopAllEndpoints()
         client.stopAdvertising()
         client.stopDiscovery()
         advertisingActive = false
@@ -198,20 +206,25 @@ class MeshRuntime(context: Context, private val callsign: String) {
     private val discoveryCallback = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
             discovered[info.endpointName] = endpointId
+            publishState()
             val target = scannedPeer
-            val known = contacts.values.any { it.trusted && it.address == info.endpointName }
-            if ((target != null && target.discoveryToken == info.endpointName) || known) {
-                client.requestConnection(discoveryToken, endpointId, lifecycle)
-                    .addOnFailureListener { fail("Не вдалося підключитися до QR-вузла", it) }
+            val known = contacts.values.firstOrNull { it.trusted && it.address == info.endpointName }
+            val shouldReconnect = known != null && deviceId < known.id
+            if ((target != null && target.discoveryToken == info.endpointName) || shouldReconnect) {
+                requestConnection(endpointId, if (target != null) "qr-connect-request" else "reconnect-request")
+            } else if (known != null) {
+                _state.update { it.copy(lastTransportEvent = "reconnect-passive") }
             }
         }
         override fun onEndpointLost(endpointId: String) {
             discovered.entries.removeIf { it.value == endpointId }
+            publishState()
         }
     }
 
     private val lifecycle = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
+            _state.update { it.copy(lastTransportEvent = "connection-initiated") }
             authDigits[endpointId] = info.authenticationDigits
             endpointTokens[endpointId] = info.endpointName
             client.acceptConnection(endpointId, payloadCallback)
@@ -219,10 +232,12 @@ class MeshRuntime(context: Context, private val callsign: String) {
         }
 
         override fun onConnectionResult(endpointId: String, resolution: ConnectionResolution) {
+            pendingConnectionEndpoints.remove(endpointId)
             if (!resolution.status.isSuccess) {
-                fail("З'єднання відхилено (${resolution.status.statusCode})")
+                fail("З'єднання відхилено (${resolution.status.statusCode})", event = "connection-rejected")
                 return
             }
+            _state.update { it.copy(lastTransportEvent = "connection-ready") }
             connectedEndpoints.add(endpointId)
             publishState()
             sendJson(endpointId, JSONObject().apply {
@@ -234,10 +249,31 @@ class MeshRuntime(context: Context, private val callsign: String) {
         }
 
         override fun onDisconnected(endpointId: String) {
+            pendingConnectionEndpoints.remove(endpointId)
+            _state.update { it.copy(lastTransportEvent = "disconnected") }
             connectedEndpoints.remove(endpointId)
             endpointToDevice.remove(endpointId)?.let(deviceToEndpoint::remove)
             publishState()
         }
+    }
+
+    private fun requestConnection(endpointId: String, event: String) {
+        if (!pendingConnectionEndpoints.add(endpointId) || connectedEndpoints.contains(endpointId)) return
+        _state.update { it.copy(lastTransportEvent = event) }
+        mainHandler.postDelayed({
+            _state.update { it.copy(lastTransportEvent = "connect-request-executing") }
+            runCatching {
+                client.requestConnection(discoveryToken, endpointId, lifecycle)
+                    .addOnSuccessListener { _state.update { state -> state.copy(lastTransportEvent = "connect-request-sent") } }
+                    .addOnFailureListener {
+                        pendingConnectionEndpoints.remove(endpointId)
+                        fail("Не вдалося підключитися до QR-вузла", it, "connect-request-failed")
+                    }
+            }.onFailure {
+                pendingConnectionEndpoints.remove(endpointId)
+                fail("Не вдалося запустити підключення", it, "connect-request-threw")
+            }
+        }, 250)
     }
 
     private val payloadCallback = object : PayloadCallback() {
@@ -332,8 +368,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
         val parsed = parseQr(raw) ?: return null
         scannedPeer = parsed
         discovered[parsed.discoveryToken]?.let { endpointId ->
-            client.requestConnection(discoveryToken, endpointId, lifecycle)
-                .addOnFailureListener { fail("Не вдалося підключитися до QR-вузла", it) }
+            requestConnection(endpointId, "qr-connect-request")
         }
         _state.update { it.copy(error = "QR прийнято. Шукаємо вузол поблизу…") }
         return PendingPairingProposal(parsed.deviceId, parsed.callsign, "Пошук Nearby", shortSas(deviceId, parsed.deviceId))
@@ -435,6 +470,8 @@ class MeshRuntime(context: Context, private val callsign: String) {
             contacts = contacts.values.sortedBy { it.callsign },
             conversations = conversations.mapValues { (_, v) -> synchronized(v) { v.toList() } },
             activeLinks = connectedEndpoints.size,
+            discoveredPeers = discovered.size,
+            knownDiscoveredPeers = discovered.keys.count { token -> contacts.values.any { it.trusted && it.address == token } },
             endpoint = "Nearby • ${connectedEndpoints.size} link(s)",
         ) }
     }
@@ -470,8 +507,8 @@ class MeshRuntime(context: Context, private val callsign: String) {
         }
     }
 
-    private fun fail(message: String, throwable: Throwable? = null) {
-        _state.update { it.copy(error = if (throwable?.message.isNullOrBlank()) message else "$message: ${throwable?.message}") }
+    private fun fail(message: String, throwable: Throwable? = null, event: String = "transport-error") {
+        _state.update { it.copy(error = if (throwable?.message.isNullOrBlank()) message else "$message: ${throwable?.message}", lastTransportEvent = event) }
     }
 
     fun stop() {

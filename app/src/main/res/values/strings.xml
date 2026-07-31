@@ -1,0 +1,35 @@
+<resources>
+    <string name="app_name">TACTICAL MESH</string>
+    <string name="app_tagline">Автономна мережа даних</string>
+    <string name="onboarding_title">Створіть локальну особистість</string>
+    <string name="onboarding_subtitle">Позивний — лише відображуване ім’я. Ключі та випадковий DeviceID створюються окремо.</string>
+    <string name="onboarding_callsign_label">Позивний</string>
+    <string name="onboarding_create_node">СТВОРИТИ ВУЗОЛ</string>
+    <string name="prototype_note">Прототип • не є гарантованою системою екстреного зв’язку</string>
+    <string name="local_only">ЛОКАЛЬНО</string>
+
+    <string name="tab_network">Мережа</string>
+    <string name="tab_chat">Чат</string>
+    <string name="tab_nodes">Вузли</string>
+    <string name="top_node_label">ВУЗОЛ • ЛОКАЛЬНО</string>
+
+    <string name="network_transport_title">ТРАНСПОРТ</string>
+    <string name="network_transport_detail">Очікує Nearby Adapter</string>
+    <string name="network_relay_title">РЕЛЕЙНА ЧЕРГА</string>
+    <string name="network_relay_detail">0 зашифрованих конвертів</string>
+    <string name="network_internet_title">Інтернет</string>
+    <string name="network_internet_detail">Не потрібен</string>
+    <string name="diagnostics_title">ДІАГНОСТИКА</string>
+    <string name="metric_peers_label">Активні з’єднання</string>
+    <string name="metric_trusted_contacts_label">Довірені контакти</string>
+    <string name="metric_protocol_label">Протокол</string>
+    <string name="diagnostics_note">Діагностика не містить повідомлень, ключів, повних DeviceID або графу контактів.</string>
+
+    <string name="chat_empty_title">Немає довірених контактів</string>
+    <string name="chat_empty_hint">Виконайте взаємне QR-з’єднання, щоб розпочати захищений чат.</string>
+    <string name="chat_scan_qr">СКАНУВАТИ QR</string>
+
+    <string name="nodes_my_qr">МОЄ QR</string>
+    <string name="nodes_scan">СКАНУВАТИ</string>
+    <string name="nodes_empty_hint">Довірені контакти з’являться тут після взаємного підтвердження SAS.</string>
+</resources>

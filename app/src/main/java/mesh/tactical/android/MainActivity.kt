@@ -12,11 +12,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,19 +49,19 @@ private fun Onboarding(onContinue: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
         Icon(Icons.Default.Home, null, tint = TacticalGreen, modifier = Modifier.size(64.dp))
         Spacer(Modifier.height(20.dp))
-        Text("TACTICAL MESH", fontSize = 30.sp, fontWeight = FontWeight.Black)
-        Text("Автономная сеть данных", color = TacticalGreen, fontSize = 18.sp)
+        Text(stringResource(R.string.app_name), fontSize = 30.sp, fontWeight = FontWeight.Black)
+        Text(stringResource(R.string.app_tagline), color = TacticalGreen, fontSize = 18.sp)
         Spacer(Modifier.height(32.dp))
-        Text("Создайте локальную личность", fontWeight = FontWeight.Bold)
-        Text("Позывной — только отображаемое имя. Ключи и случайный DeviceID создаются отдельно.", color = Color.LightGray)
+        Text(stringResource(R.string.onboarding_title), fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.onboarding_subtitle), color = Color.LightGray)
         Spacer(Modifier.height(20.dp))
-        OutlinedTextField(value, { value = it.take(32) }, Modifier.fillMaxWidth(), label = { Text("Позывной") }, singleLine = true)
+        OutlinedTextField(value, { value = it.take(32) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.onboarding_callsign_label)) }, singleLine = true)
         Spacer(Modifier.height(16.dp))
         Button({ onContinue(value.trim()) }, enabled = value.trim().isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-            Text("СОЗДАТЬ УЗЕЛ")
+            Text(stringResource(R.string.onboarding_create_node))
         }
         Spacer(Modifier.height(12.dp))
-        Text("Прототип • не является гарантированной системой экстренной связи", color = Color.Gray, fontSize = 12.sp)
+        Text(stringResource(R.string.prototype_note), color = Color.Gray, fontSize = 12.sp)
     }
 }
 
@@ -74,12 +73,12 @@ private data class Contact(val name: String, val detail: String, val online: Boo
 private fun MeshHome(callsign: String) {
     var tab by remember { mutableStateOf(Tab.NETWORK) }
     Scaffold(
-        topBar = { TopAppBar(title = { Column { Text(callsign, fontWeight = FontWeight.Bold); Text("NODE • LOCAL ONLY", fontSize = 11.sp, color = TacticalGreen) } }) },
+        topBar = { TopAppBar(title = { Column { Text(callsign, fontWeight = FontWeight.Bold); Text(stringResource(R.string.top_node_label), fontSize = 11.sp, color = TacticalGreen) } }) },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = tab == Tab.NETWORK, onClick = { tab = Tab.NETWORK }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Сеть") })
-                NavigationBarItem(selected = tab == Tab.CHAT, onClick = { tab = Tab.CHAT }, icon = { Icon(Icons.Default.Email, null) }, label = { Text("Чат") })
-                NavigationBarItem(selected = tab == Tab.DEVICES, onClick = { tab = Tab.DEVICES }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Узлы") })
+                NavigationBarItem(selected = tab == Tab.NETWORK, onClick = { tab = Tab.NETWORK }, icon = { Icon(Icons.Default.Home, null) }, label = { Text(stringResource(R.string.tab_network)) })
+                NavigationBarItem(selected = tab == Tab.CHAT, onClick = { tab = Tab.CHAT }, icon = { Icon(Icons.Default.Email, null) }, label = { Text(stringResource(R.string.tab_chat)) })
+                NavigationBarItem(selected = tab == Tab.DEVICES, onClick = { tab = Tab.DEVICES }, icon = { Icon(Icons.Default.Person, null) }, label = { Text(stringResource(R.string.tab_nodes)) })
             }
         }
     ) { padding ->
@@ -91,14 +90,18 @@ private fun MeshHome(callsign: String) {
 
 @Composable
 private fun NetworkScreen() = LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    item { StatusCard("ТРАНСПОРТ", "Ожидает Nearby adapter", Amber, Icons.Default.Warning) }
-    item { StatusCard("RELAY QUEUE", "0 зашифрованных конвертов", TacticalGreen, Icons.Default.Send) }
-    item { StatusCard("ИНТЕРНЕТ", "Не требуется", TacticalGreen, Icons.Default.CheckCircle) }
+    item { StatusCard(stringResource(R.string.network_transport_title), stringResource(R.string.network_transport_detail), Amber, Icons.Default.Warning) }
+    item { StatusCard(stringResource(R.string.network_relay_title), stringResource(R.string.network_relay_detail), TacticalGreen, Icons.Default.Send) }
+    item { StatusCard(stringResource(R.string.network_internet_title), stringResource(R.string.network_internet_detail), TacticalGreen, Icons.Default.CheckCircle) }
     item {
         Card(colors = CardDefaults.cardColors(containerColor = Panel)) { Column(Modifier.padding(18.dp)) {
-            Text("ДИАГНОСТИКА", color = TacticalGreen, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp)); Metric("Активные link peers", "0"); Metric("Trusted contacts", "0"); Metric("Protocol", "v1")
-            Text("Диагностика не содержит сообщений, ключей, полных DeviceID или графа контактов.", color = Color.Gray, fontSize = 12.sp)
+            Text(stringResource(R.string.diagnostics_title), color = TacticalGreen, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Metric(stringResource(R.string.metric_peers_label), "0")
+            Metric(stringResource(R.string.metric_trusted_contacts_label), "0")
+            Metric(stringResource(R.string.metric_protocol_label), "v1")
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.diagnostics_note), color = Color.Gray, fontSize = 12.sp)
         } }
     }
 }
@@ -117,9 +120,9 @@ private fun StatusCard(title: String, detail: String, color: Color, icon: androi
 private fun ChatScreen() {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Icon(Icons.Default.Lock, null, tint = TacticalGreen, modifier = Modifier.size(52.dp)); Spacer(Modifier.height(16.dp))
-        Text("Нет доверенных контактов", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-        Text("Выполните взаимное QR-сопряжение, чтобы начать защищённый чат.", Modifier.padding(28.dp), color = Color.LightGray)
-        Button({}, Modifier.heightIn(min = 52.dp)) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("СКАНИРОВАТЬ QR") }
+        Text(stringResource(R.string.chat_empty_title), fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        Text(stringResource(R.string.chat_empty_hint), Modifier.padding(28.dp), color = Color.LightGray)
+        Button({}, Modifier.heightIn(min = 52.dp)) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.chat_scan_qr)) }
     }
 }
 
@@ -128,10 +131,10 @@ private fun DevicesScreen() {
     val contacts = listOf<Contact>()
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button({}, Modifier.weight(1f).heightIn(min = 52.dp)) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(6.dp)); Text("МОЙ QR") }
-            OutlinedButton({}, Modifier.weight(1f).heightIn(min = 52.dp)) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("SCAN") }
+            Button({}, Modifier.weight(1f).heightIn(min = 52.dp)) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.nodes_my_qr)) }
+            OutlinedButton({}, Modifier.weight(1f).heightIn(min = 52.dp)) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.nodes_scan)) }
         } }
-        if (contacts.isEmpty()) item { Text("Trusted contacts появятся здесь после взаимного подтверждения SAS.", Modifier.padding(top = 32.dp), color = Color.Gray) }
+        if (contacts.isEmpty()) item { Text(stringResource(R.string.nodes_empty_hint), Modifier.padding(top = 32.dp), color = Color.Gray) }
         items(contacts) { Text(it.name) }
     }
 }

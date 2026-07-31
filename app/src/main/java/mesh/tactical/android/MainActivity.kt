@@ -1,24 +1,44 @@
 package mesh.tactical.android
 
+import android.graphics.Bitmap
+import android.graphics.Color.BLACK
+import android.graphics.Color.WHITE
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
@@ -28,13 +48,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val Night = Color(0xFF101410)
-private val Panel = Color(0xFF1A211A)
-private val TacticalGreen = Color(0xFF9BD67D)
-private val Amber = Color(0xFFFFC857)
+private val Night = androidx.compose.ui.graphics.Color(0xFF101410)
+private val Panel = androidx.compose.ui.graphics.Color(0xFF1A211A)
+private val TacticalGreen = androidx.compose.ui.graphics.Color(0xFF9BD67D)
+private val Amber = androidx.compose.ui.graphics.Color(0xFFFFC857)
 
 @Composable
-fun TacticalMeshApp() {
+private fun TacticalMeshApp() {
     var callsign by remember { mutableStateOf("") }
     MaterialTheme(colorScheme = darkColorScheme(primary = TacticalGreen, secondary = Amber, background = Night, surface = Panel)) {
         Surface(Modifier.fillMaxSize()) {
@@ -53,27 +73,103 @@ private fun Onboarding(onContinue: (String) -> Unit) {
         Text(stringResource(R.string.app_tagline), color = TacticalGreen, fontSize = 18.sp)
         Spacer(Modifier.height(32.dp))
         Text(stringResource(R.string.onboarding_title), fontWeight = FontWeight.Bold)
-        Text(stringResource(R.string.onboarding_subtitle), color = Color.LightGray)
+        Text(stringResource(R.string.onboarding_subtitle), color = androidx.compose.ui.graphics.Color.LightGray)
         Spacer(Modifier.height(20.dp))
-        OutlinedTextField(value, { value = it.take(32) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.onboarding_callsign_label)) }, singleLine = true)
+        OutlinedTextField(
+            value = value,
+            onValueChange = { value = it.take(32) },
+            Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.onboarding_callsign_label)) },
+            singleLine = true
+        )
         Spacer(Modifier.height(16.dp))
-        Button({ onContinue(value.trim()) }, enabled = value.trim().isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+        Button(
+            { onContinue(value.trim()) },
+            enabled = value.trim().isNotEmpty(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        ) {
             Text(stringResource(R.string.onboarding_create_node))
         }
         Spacer(Modifier.height(12.dp))
-        Text(stringResource(R.string.prototype_note), color = Color.Gray, fontSize = 12.sp)
+        Text(stringResource(R.string.prototype_note), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
     }
 }
 
 private enum class Tab { NETWORK, CHAT, DEVICES }
-private data class Contact(val name: String, val detail: String, val online: Boolean)
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 private fun MeshHome(callsign: String) {
+    val context = LocalContext.current
+    val runtime = remember(callsign) { MeshRuntime(context.applicationContext, callsign) }
+    val state by runtime.state.collectAsState()
     var tab by remember { mutableStateOf(Tab.NETWORK) }
+    var selectedContactId by remember { mutableStateOf<String?>(null) }
+    var showMyQr by remember { mutableStateOf(false) }
+    var scanPayload by remember { mutableStateOf("") }
+    var scanResultMessage by remember { mutableStateOf<String?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    DisposableEffect(runtime) {
+        onDispose { runtime.stop() }
+    }
+
+    if (state.pendingPairing != null) {
+        AlertDialog(
+            onDismissRequest = { runtime.rejectPairing() },
+            title = { Text(stringResource(R.string.pairing_title)) },
+            text = {
+                val proposal = state.pendingPairing!!
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.pairing_desc))
+                    Text(stringResource(R.string.pairing_peer, proposal.callsign), fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.pairing_address, proposal.address))
+                    Text(stringResource(R.string.pairing_sas, proposal.sas))
+                    Text(stringResource(R.string.pairing_sas_note))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { runtime.acceptPairing(); scanResultMessage = context.getString(R.string.pairing_accepted) }) {
+                    Text(stringResource(R.string.pairing_trust))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { runtime.rejectPairing(); scanResultMessage = context.getString(R.string.pairing_rejected) }) {
+                    Text(stringResource(R.string.pairing_reject))
+                }
+            }
+        )
+    }
+
+    if (showMyQr) {
+        QrDialog(payload = runtime.requestOwnPairingPayload(), onDismiss = { showMyQr = false })
+    }
+
+    LaunchedEffect(scanResultMessage) {
+        val currentMessage = scanResultMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(currentMessage)
+        scanResultMessage = null
+    }
+
     Scaffold(
-        topBar = { TopAppBar(title = { Column { Text(callsign, fontWeight = FontWeight.Bold); Text(stringResource(R.string.top_node_label), fontSize = 11.sp, color = TacticalGreen) } }) },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(callsign, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.top_node_label), fontSize = 11.sp, color = TacticalGreen)
+                    }
+                },
+                actions = {
+                    Text(
+                        stringResource(if (state.transportHealthy) R.string.network_connected else R.string.network_degraded),
+                        color = if (state.transportHealthy) TacticalGreen else Amber,
+                        modifier = Modifier.padding(end = 12.dp)
+                    )
+                }
+            )
+        },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(selected = tab == Tab.NETWORK, onClick = { tab = Tab.NETWORK }, icon = { Icon(Icons.Default.Home, null) }, label = { Text(stringResource(R.string.tab_network)) })
@@ -83,58 +179,330 @@ private fun MeshHome(callsign: String) {
         }
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            when (tab) { Tab.NETWORK -> NetworkScreen(); Tab.CHAT -> ChatScreen(); Tab.DEVICES -> DevicesScreen() }
+            when (tab) {
+                Tab.NETWORK -> NetworkScreen(state)
+                Tab.CHAT -> ChatScreen(
+                    state = state,
+                    selectedContactId = selectedContactId,
+                    onSelectContact = { selectedContactId = it },
+                    onBack = { selectedContactId = null }
+                ) { contactId, body ->
+                    runtime.sendMessage(contactId, body)
+                }
+                Tab.DEVICES -> DevicesScreen(
+                    state = state,
+                    scanPayload = scanPayload,
+                    onScanPayloadChange = { scanPayload = it },
+                    onApplyPairing = { raw ->
+                        val success = runtime.proposePairing(raw.trim()) != null
+                        if (success) {
+                            scanResultMessage = context.getString(R.string.pairing_pending)
+                            scanPayload = ""
+                        } else {
+                            scanResultMessage = context.getString(R.string.scan_invalid)
+                        }
+                    },
+                    onOpenMyQr = { showMyQr = true }
+                )
+            }
+        }
+
+    }
+
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NetworkScreen(state: MeshUiState) {
+    val trustedContacts = state.contacts.count { it.trusted }
+    val queued = state.conversations.values.flatten().count { it.state == DeliveryState.QUEUED || it.state == DeliveryState.IN_TRANSIT }
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            StatusCard(
+                stringResource(R.string.network_transport_title),
+                if (state.transportHealthy) stringResource(R.string.network_transport_connected) else stringResource(R.string.network_transport_offline),
+                if (state.transportHealthy) TacticalGreen else Amber,
+                Icons.Default.Send
+            )
+        }
+        item { StatusCard(stringResource(R.string.network_relay_title), stringResource(R.string.network_relay_detail), TacticalGreen, Icons.Default.Lock) }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(18.dp)) {
+                    Text(stringResource(R.string.diagnostics_title), color = TacticalGreen, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    Metric(stringResource(R.string.metric_peers_label), state.contacts.size.toString())
+                    Metric(stringResource(R.string.metric_trusted_contacts_label), trustedContacts.toString())
+                    Metric(stringResource(R.string.metric_protocol_label), "v1")
+                    Metric(stringResource(R.string.metric_queued_label), queued.toString())
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.network_endpoint_label, state.endpoint), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 11.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.diagnostics_note), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
+                    state.error?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(stringResource(R.string.error_transport, it), color = androidx.compose.ui.graphics.Color.Red, fontSize = 12.sp)
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun NetworkScreen() = LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    item { StatusCard(stringResource(R.string.network_transport_title), stringResource(R.string.network_transport_detail), Amber, Icons.Default.Warning) }
-    item { StatusCard(stringResource(R.string.network_relay_title), stringResource(R.string.network_relay_detail), TacticalGreen, Icons.Default.Send) }
-    item { StatusCard(stringResource(R.string.network_internet_title), stringResource(R.string.network_internet_detail), TacticalGreen, Icons.Default.CheckCircle) }
-    item {
-        Card(colors = CardDefaults.cardColors(containerColor = Panel)) { Column(Modifier.padding(18.dp)) {
-            Text(stringResource(R.string.diagnostics_title), color = TacticalGreen, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            Metric(stringResource(R.string.metric_peers_label), "0")
-            Metric(stringResource(R.string.metric_trusted_contacts_label), "0")
-            Metric(stringResource(R.string.metric_protocol_label), "v1")
-            Spacer(Modifier.height(12.dp))
-            Text(stringResource(R.string.diagnostics_note), color = Color.Gray, fontSize = 12.sp)
-        } }
+@OptIn(ExperimentalMaterial3Api::class)
+private fun ChatScreen(
+    state: MeshUiState,
+    selectedContactId: String?,
+    onSelectContact: (String) -> Unit,
+    onBack: () -> Unit,
+    onSend: (String, String) -> Unit
+) {
+    val trusted = state.contacts.filter { it.trusted }
+    if (selectedContactId == null) {
+        Column(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item { Text(stringResource(R.string.chat_conversations_title), fontWeight = FontWeight.Bold, fontSize = 20.sp) }
+                if (trusted.isEmpty()) {
+                    item {
+                        Icon(Icons.Default.Lock, null, tint = TacticalGreen, modifier = Modifier.size(52.dp))
+                        Spacer(Modifier.height(8.dp))
+                        Text(stringResource(R.string.chat_empty_title), fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                        Text(stringResource(R.string.chat_empty_hint), color = androidx.compose.ui.graphics.Color.LightGray)
+                    }
+                    return@LazyColumn
+                }
+                items(trusted) { contact ->
+                    val latest = state.conversations[contact.id]?.lastOrNull()
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${contact.callsign} (${contact.sas})", fontWeight = FontWeight.Bold)
+                                Text(latest?.body ?: stringResource(R.string.chat_none), color = androidx.compose.ui.graphics.Color.Gray)
+                            }
+                            TextButton(onClick = { onSelectContact(contact.id) }) { Text(stringResource(R.string.chat_open)) }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val contact = trusted.firstOrNull { it.id == selectedContactId }
+    val messages = state.conversations[selectedContactId].orEmpty()
+    var draft by remember(selectedContactId) { mutableStateOf("") }
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text(contact?.callsign ?: stringResource(R.string.chat_unknown)) },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Default.ArrowBack, null)
+                }
+            }
+        )
+        if (messages.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text(stringResource(R.string.chat_empty_conversation), color = androidx.compose.ui.graphics.Color.Gray)
+            }
+        } else {
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth().padding(16.dp),
+                reverseLayout = true,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(messages.asReversed()) { MessageBubble(it) }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it.take(512) },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text(stringResource(R.string.chat_type_placeholder)) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = {
+                    if (draft.isNotBlank()) {
+                        onSend(selectedContactId, draft.trim())
+                        draft = ""
+                    }
+                })
+            )
+            Button(
+                onClick = {
+                    if (draft.isNotBlank()) {
+                        onSend(selectedContactId, draft.trim())
+                        draft = ""
+                    }
+                },
+                modifier = Modifier.heightIn(min = 52.dp)
+            ) {
+                Icon(Icons.Default.Send, null)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.chat_send))
+            }
+        }
     }
 }
 
 @Composable
-private fun StatusCard(title: String, detail: String, color: Color, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel)) { Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(48.dp).background(color.copy(alpha=.15f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) { Icon(icon, null, tint = color) }
-        Spacer(Modifier.width(16.dp)); Column { Text(title, color = color, fontWeight = FontWeight.Bold); Text(detail) }
-    } }
+private fun MessageBubble(message: ChatMessage) {
+    val isOutgoing = message.direction == MessageDirection.OUTGOING
+    val bg = if (isOutgoing) TacticalGreen.copy(alpha = 0.13f) else Panel.copy(alpha = 0.95f)
+    val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(message.createdAtEpochMs))
+    val status = when (message.state) {
+        DeliveryState.QUEUED -> stringResource(R.string.chat_status_queued)
+        DeliveryState.IN_TRANSIT -> stringResource(R.string.chat_status_in_transit)
+        DeliveryState.DELIVERED -> stringResource(R.string.chat_status_delivered)
+        DeliveryState.FAILED -> stringResource(R.string.chat_status_failed)
+    }
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = if (isOutgoing) Alignment.End else Alignment.Start
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 320.dp)
+                .background(bg, RoundedCornerShape(12.dp))
+                .padding(10.dp)
+        ) {
+            Text(message.body)
+            Text("$status · $ts", fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.Gray)
+            message.reason?.let {
+                Text(it, color = androidx.compose.ui.graphics.Color.Red, fontSize = 11.sp)
+            }
+        }
+    }
+    Spacer(Modifier.height(2.dp))
 }
 
-@Composable private fun Metric(label: String, value: String) = Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(label); Text(value, fontWeight = FontWeight.Bold) }
-
 @Composable
-private fun ChatScreen() {
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Icon(Icons.Default.Lock, null, tint = TacticalGreen, modifier = Modifier.size(52.dp)); Spacer(Modifier.height(16.dp))
-        Text(stringResource(R.string.chat_empty_title), fontWeight = FontWeight.Bold, fontSize = 20.sp)
-        Text(stringResource(R.string.chat_empty_hint), Modifier.padding(28.dp), color = Color.LightGray)
-        Button({}, Modifier.heightIn(min = 52.dp)) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.chat_scan_qr)) }
+private fun DevicesScreen(
+    state: MeshUiState,
+    scanPayload: String,
+    onScanPayloadChange: (String) -> Unit,
+    onApplyPairing: (String) -> Unit,
+    onOpenMyQr: () -> Unit
+) {
+    val contacts = state.contacts
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.nodes_my_profile, state.callsign), fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.node_id_hint), color = androidx.compose.ui.graphics.Color.LightGray, fontSize = 12.sp)
+                Text(state.deviceId.take(10), color = androidx.compose.ui.graphics.Color.LightGray, fontSize = 12.sp)
+                Text(stringResource(R.string.network_endpoint_label, state.endpoint), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 11.sp)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Button(onClick = onOpenMyQr, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                Icon(Icons.Default.Share, null)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.nodes_my_qr))
+            }
+            Spacer(Modifier.width(12.dp))
+        }
+        OutlinedTextField(
+            value = scanPayload,
+            onValueChange = onScanPayloadChange,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text(stringResource(R.string.scan_placeholder)) },
+            singleLine = true
+        )
+
+        Button(
+            onClick = { onApplyPairing(scanPayload) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            enabled = scanPayload.isNotBlank()
+        ) {
+            Icon(Icons.Default.Add, null)
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.action_apply))
+        }
+
+        if (contacts.isEmpty()) {
+            Text(stringResource(R.string.nodes_empty_hint), color = androidx.compose.ui.graphics.Color.Gray)
+        }
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(contacts) { contact ->
+                val label = if (contact.trusted) stringResource(R.string.contact_trusted) else stringResource(R.string.contact_untrusted)
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${contact.callsign} · $label", fontWeight = FontWeight.Bold)
+                            Text(contact.sas, color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
+                        }
+                        Text(stringResource(R.string.nodes_last_seen_label, formatTime(contact.lastSeenEpochMs)), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 11.sp)
+                        Text(contact.address, color = androidx.compose.ui.graphics.Color.LightGray, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun DevicesScreen() {
-    val contacts = listOf<Contact>()
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button({}, Modifier.weight(1f).heightIn(min = 52.dp)) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.nodes_my_qr)) }
-            OutlinedButton({}, Modifier.weight(1f).heightIn(min = 52.dp)) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.nodes_scan)) }
-        } }
-        if (contacts.isEmpty()) item { Text(stringResource(R.string.nodes_empty_hint), Modifier.padding(top = 32.dp), color = Color.Gray) }
-        items(contacts) { Text(it.name) }
+private fun QrDialog(payload: String, onDismiss: () -> Unit) {
+    val bitmap = remember(payload) { rememberQrBitmap(payload) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.nodes_my_qr)) },
+        text = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                bitmap?.let {
+                    Image(bitmap = it.asImageBitmap(), contentDescription = stringResource(R.string.nodes_my_qr), modifier = Modifier.size(220.dp))
+                }
+                Text(stringResource(R.string.qr_hint), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
+                Text(payload, fontSize = 10.sp, color = androidx.compose.ui.graphics.Color.Gray)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+        }
+    )
+}
+
+@Composable
+private fun StatusCard(title: String, detail: String, color: androidx.compose.ui.graphics.Color, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).background(color.copy(alpha = 0.16f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = color)
+            }
+            Spacer(Modifier.width(16.dp))
+            Column {
+                Text(title, color = color, fontWeight = FontWeight.Bold)
+                Text(detail)
+            }
+        }
     }
+}
+
+@Composable
+private fun Metric(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label)
+        Text(value, fontWeight = FontWeight.Bold)
+    }
+}
+
+private fun rememberQrBitmap(payload: String): Bitmap? {
+    return try {
+        val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 480, 480)
+        val bmp = Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
+        for (x in 0 until matrix.width) {
+            for (y in 0 until matrix.height) {
+                bmp.setPixel(x, y, if (matrix[x, y]) BLACK else WHITE)
+            }
+        }
+        bmp
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+@Composable
+private fun formatTime(epochMs: Long?): String {
+    if (epochMs == null) return stringResource(R.string.nodes_never_seen)
+    return remember(epochMs) { SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(epochMs)) }
 }

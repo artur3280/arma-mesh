@@ -70,13 +70,26 @@ private val Night = androidx.compose.ui.graphics.Color(0xFF101410)
 private val Panel = androidx.compose.ui.graphics.Color(0xFF1A211A)
 private val TacticalGreen = androidx.compose.ui.graphics.Color(0xFF9BD67D)
 private val Amber = androidx.compose.ui.graphics.Color(0xFFFFC857)
+private val AlertRed = androidx.compose.ui.graphics.Color(0xFF9F201B)
+private val HighContrastText = androidx.compose.ui.graphics.Color(0xFFF2F4F0)
 
 @Composable
 private fun TacticalMeshApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE) }
     var callsign by remember { mutableStateOf(prefs.getString("callsign", "").orEmpty()) }
-    MaterialTheme(colorScheme = darkColorScheme(primary = TacticalGreen, secondary = Amber, background = Night, surface = Panel)) {
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = TacticalGreen,
+        onPrimary = Night,
+        secondary = Amber,
+        onSecondary = Night,
+        background = Night,
+        onBackground = HighContrastText,
+        surface = Panel,
+        onSurface = HighContrastText,
+        error = AlertRed,
+        onError = androidx.compose.ui.graphics.Color.White,
+    )) {
         Surface(Modifier.fillMaxSize()) {
             if (callsign.isBlank()) Onboarding {
                 prefs.edit().putString("callsign", it).apply()
@@ -466,7 +479,15 @@ private fun AlertsScreen(
                     Text(stringResource(R.string.alert_screen_title), fontSize = 22.sp, fontWeight = FontWeight.Black)
                     Text(stringResource(R.string.alert_screen_hint), color = androidx.compose.ui.graphics.Color.LightGray)
                 }
-                FilledIconButton(onClick = { showCreate = true }, enabled = trusted.isNotEmpty(), modifier = Modifier.size(52.dp)) {
+                FilledIconButton(
+                    onClick = { showCreate = true },
+                    enabled = trusted.isNotEmpty(),
+                    modifier = Modifier.size(52.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = TacticalGreen,
+                        contentColor = Night,
+                    ),
+                ) {
                     Icon(Icons.Default.Add, stringResource(R.string.alert_add))
                 }
             }
@@ -497,7 +518,12 @@ private fun AlertsScreen(
                             if (!onTrigger(preset.id)) operationMessage = noRecipientsMessage
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color(0xFFB3261E)),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AlertRed,
+                            contentColor = androidx.compose.ui.graphics.Color.White,
+                            disabledContainerColor = AlertRed.copy(alpha = 0.45f),
+                            disabledContentColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.65f),
+                        ),
                     ) {
                         AlertTypeIcon(preset.icon, Modifier.size(24.dp), androidx.compose.ui.graphics.Color.White)
                         Spacer(Modifier.width(8.dp))

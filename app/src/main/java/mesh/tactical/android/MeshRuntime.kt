@@ -2,47 +2,56 @@ package mesh.tactical.android
 
 import android.content.Context
 import android.content.SharedPreferences
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import com.google.android.gms.nearby.Nearby
+import com.google.android.gms.nearby.connection.AdvertisingOptions
+import com.google.android.gms.nearby.connection.ConnectionInfo
+import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback
+import com.google.android.gms.nearby.connection.ConnectionResolution
+import com.google.android.gms.nearby.connection.ConnectionsClient
+import com.google.android.gms.nearby.connection.DiscoveredEndpointInfo
+import com.google.android.gms.nearby.connection.DiscoveryOptions
+import com.google.android.gms.nearby.connection.EndpointDiscoveryCallback
+import com.google.android.gms.nearby.connection.Payload
+import com.google.android.gms.nearby.connection.PayloadCallback
+import com.google.android.gms.nearby.connection.PayloadTransferUpdate
+import com.google.android.gms.nearby.connection.Strategy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
-import java.net.InetSocketAddress
-import java.net.NetworkInterface
-import java.net.ServerSocket
-import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.Collections
 import java.util.Base64
-import java.util.LinkedHashMap
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.max
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
-internal const val PREFS_NAME = "mesh_android_runtime"
+internal const val PREFS_NAME = "mesh_secure_runtime_v2"
+internal const val UI_PREFS_NAME = "mesh_ui_preferences"
 private const val PREFS_DEVICE_ID = "device_id"
-private const val KEY_SIZE_BYTES = 16
-private const val MIN_CONTACT_CALLSIGN_LENGTH = 1
-private const val SOCKET_CONNECT_TIMEOUT_MS = 2500
-private const val SOCKET_READ_TIMEOUT_MS = 5000
-private const val FRAME_TIMEOUT_MS = 5000L
-private const val LOCAL_DEMO_VERSION = "tm1-v1"
-
-private data class DeviceAddress(val ip: String, val port: Int)
+private const val PREFS_DISCOVERY_TOKEN = "discovery_token"
+private const val PREFS_CONTACTS = "contacts_v2"
+private const val PREFS_MESSAGES = "messages_v2"
+private const val PREFS_CONTACT_KEYS = "contact_keys_v2"
+private const val PREFS_PAIR_KEY = "pair_key"
+private const val SERVICE_ID = "mesh.tactical.android.nearby.v1"
+private const val PROTOCOL_VERSION = "tm-nearby-v1"
+private const val MAX_MESSAGE_BYTES = 4096
+private const val DELIVERY_TIMEOUT_MS = 12_000L
+private const val QR_VALIDITY_MS = 120_000L
 
 data class MeshContact(
     val id: String,
@@ -63,7 +72,6 @@ data class PendingPairingProposal(
 )
 
 enum class MessageDirection { OUTGOING, INCOMING }
-
 enum class DeliveryState { QUEUED, IN_TRANSIT, DELIVERED, FAILED }
 
 data class ChatMessage(
@@ -73,7 +81,7 @@ data class ChatMessage(
     val direction: MessageDirection,
     val state: DeliveryState,
     val reason: String? = null,
-    val createdAtEpochMs: Long = System.currentTimeMillis()
+    val createdAtEpochMs: Long = System.currentTimeMillis(),
 )
 
 data class MeshUiState(
@@ -84,357 +92,379 @@ data class MeshUiState(
     val conversations: Map<String, List<ChatMessage>> = emptyMap(),
     val pendingPairing: PendingPairingProposal? = null,
     val transportHealthy: Boolean = false,
+    val permissionsGranted: Boolean = false,
+    val activeLinks: Int = 0,
+    val relayEnabled: Boolean = true,
+    val relayedFrames: Int = 0,
     val error: String? = null,
 )
 
-private data class ParsedPairing(val version: String, val callsign: String, val deviceId: String, val ip: String, val port: Int)
+private data class ScannedPeer(val deviceId: String, val callsign: String, val token: String, val pairKey: String)
 
-private data class Frame(
-    val type: String,
-    val messageId: String,
-    val fromDeviceId: String,
-    val toDeviceId: String,
-    val payload: String? = null,
-) {
-    fun toJson(): String = JSONObject().apply {
-        put("type", type)
-        put("messageId", messageId)
-        put("fromDeviceId", fromDeviceId)
-        put("toDeviceId", toDeviceId)
-        payload?.let { put("payload", it) }
-    }.toString()
+private fun randomToken(bytes: Int = 16): String = ByteArray(bytes).also(SecureRandom()::nextBytes)
+    .let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
+
+private fun shortSas(a: String, b: String): String {
+    val ordered = listOf(a, b).sorted().joinToString("|")
+    return MessageDigest.getInstance("SHA-256").digest(ordered.toByteArray()).take(6)
+        .joinToString(":") { "%02X".format(Locale.US, it) }
 }
 
-private fun randomDeviceId(): String {
-    val bytes = ByteArray(KEY_SIZE_BYTES)
-    SecureRandom.getInstanceStrong().nextBytes(bytes)
-    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-}
-
-private fun sha256Hex(value: String): String =
-    MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).toHex().lowercase(Locale.US)
-
-private fun ByteArray.toHex(): String = joinToString("") { b -> "%02x".format(Locale.US, b) }
-
-private fun shortSas(localDeviceId: String, remoteDeviceId: String): String {
-    val digest = sha256Hex("$localDeviceId|$remoteDeviceId")
-    return digest
-        .replaceRange(12, digest.length, "")
-        .chunked(2)
-        .joinToString(":") { it.uppercase(Locale.US) }
-}
-
-class MeshRuntime(private val context: Context, private val callsign: String) {
-    private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+class MeshRuntime(context: Context, private val callsign: String) {
+    private val appContext = context.applicationContext
+    private val prefs: SharedPreferences = EncryptedSharedPreferences.create(
+        appContext,
+        PREFS_NAME,
+        MasterKey.Builder(appContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+    )
+    private val client: ConnectionsClient = Nearby.getConnectionsClient(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var serverSocket: ServerSocket? = null
-    private val ackWaiters = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
-    private val runningContacts = LinkedHashMap<String, MeshContact>()
-    private val runningConversations = LinkedHashMap<String, MutableList<ChatMessage>>()
-    private val localDeviceId: String = prefs.getString(PREFS_DEVICE_ID, null) ?: randomDeviceId().also {
+    private val deviceId = prefs.getString(PREFS_DEVICE_ID, null) ?: randomToken().also {
         prefs.edit().putString(PREFS_DEVICE_ID, it).apply()
     }
+    private val discoveryToken = prefs.getString(PREFS_DISCOVERY_TOKEN, null) ?: randomToken(12).also {
+        prefs.edit().putString(PREFS_DISCOVERY_TOKEN, it).apply()
+    }
+    private var pairKey = prefs.getString(PREFS_PAIR_KEY, null) ?: randomToken(32).also {
+        prefs.edit().putString(PREFS_PAIR_KEY, it).apply()
+    }
+    private val contacts = ConcurrentHashMap<String, MeshContact>()
+    private val conversations = ConcurrentHashMap<String, MutableList<ChatMessage>>()
+    private val endpointToDevice = ConcurrentHashMap<String, String>()
+    private val deviceToEndpoint = ConcurrentHashMap<String, String>()
+    private val connectedEndpoints = ConcurrentHashMap.newKeySet<String>()
+    private val authDigits = ConcurrentHashMap<String, String>()
+    private val endpointTokens = ConcurrentHashMap<String, String>()
+    private val discovered = ConcurrentHashMap<String, String>()
+    private val pendingAcks = ConcurrentHashMap<String, String>()
+    private val seenFrames = ConcurrentHashMap.newKeySet<String>()
+    private val contactKeys = ConcurrentHashMap<String, String>()
+    private val pendingKeys = ConcurrentHashMap<String, String>()
+    @Volatile private var scannedPeer: ScannedPeer? = null
 
-    private val _state: MutableStateFlow<MeshUiState> = MutableStateFlow(
-        MeshUiState(
-            callsign = callsign,
-            deviceId = localDeviceId,
-            endpoint = resolveAddress()
-        )
+    private val _state = MutableStateFlow(
+        MeshUiState(callsign, deviceId, "Nearby • $discoveryToken", contacts = emptyList())
     )
     val state: StateFlow<MeshUiState> = _state.asStateFlow()
 
     init {
-        startServer()
+        restore()
+        publishState()
     }
 
-    private fun resolveAddress(): String {
-        val port = try {
-            // Fixed port allows direct peer pairing in local networks for MVP.
-            53055
-        } catch (_: Exception) {
-            53055
+    fun setPermissionsGranted(granted: Boolean) {
+        _state.update { it.copy(permissionsGranted = granted) }
+        if (granted) startRadio() else stopRadio("Потрібні дозволи Bluetooth, Wi-Fi та геолокації")
+    }
+
+    private fun startRadio() {
+        client.stopAdvertising()
+        client.stopDiscovery()
+        val advertising = AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
+        val discovery = DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
+        client.startAdvertising(discoveryToken, SERVICE_ID, lifecycle, advertising)
+            .addOnSuccessListener { _state.update { it.copy(transportHealthy = true, error = null) } }
+            .addOnFailureListener { fail("Не вдалося увімкнути оголошення", it) }
+        client.startDiscovery(SERVICE_ID, discoveryCallback, discovery)
+            .addOnSuccessListener { _state.update { it.copy(transportHealthy = true, error = null) } }
+            .addOnFailureListener { fail("Не вдалося запустити пошук вузлів", it) }
+    }
+
+    private fun stopRadio(reason: String? = null) {
+        client.stopAdvertising()
+        client.stopDiscovery()
+        connectedEndpoints.toList().forEach(client::disconnectFromEndpoint)
+        connectedEndpoints.clear()
+        _state.update { it.copy(transportHealthy = false, activeLinks = 0, error = reason) }
+    }
+
+    private val discoveryCallback = object : EndpointDiscoveryCallback() {
+        override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
+            discovered[info.endpointName] = endpointId
+            val target = scannedPeer
+            val known = contacts.values.any { it.trusted && it.address == info.endpointName }
+            if ((target != null && target.token == info.endpointName) || known) {
+                client.requestConnection(discoveryToken, endpointId, lifecycle)
+                    .addOnFailureListener { fail("Не вдалося підключитися до QR-вузла", it) }
+            }
         }
-        val ip = discoverLocalIp() ?: "127.0.0.1"
-        return "$ip:$port"
+        override fun onEndpointLost(endpointId: String) {
+            discovered.entries.removeIf { it.value == endpointId }
+        }
     }
 
-    private fun startServer() {
-        scope.launch {
-            while (currentCoroutineContext().isActive) {
-                try {
-                    val socketAddress = resolveAddress().split(":")
-                    val requestedPort = socketAddress.getOrNull(1)?.toIntOrNull() ?: 53055
-                    val socket = ServerSocket(requestedPort)
-                    serverSocket = socket
-                    val finalIp = discoverLocalIp() ?: "127.0.0.1"
-                    _state.update { it.copy(endpoint = "$finalIp:${socket.localPort}", transportHealthy = true, error = null) }
-                    while (true) {
-                        val client = socket.accept()
-                        launch(Dispatchers.IO) { handleClient(client) }
+    private val lifecycle = object : ConnectionLifecycleCallback() {
+        override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
+            authDigits[endpointId] = info.authenticationDigits
+            endpointTokens[endpointId] = info.endpointName
+            client.acceptConnection(endpointId, payloadCallback)
+                .addOnFailureListener { fail("Не вдалося прийняти захищений канал", it) }
+        }
+
+        override fun onConnectionResult(endpointId: String, resolution: ConnectionResolution) {
+            if (!resolution.status.isSuccess) {
+                fail("З'єднання відхилено (${resolution.status.statusCode})")
+                return
+            }
+            connectedEndpoints.add(endpointId)
+            publishState()
+            sendJson(endpointId, JSONObject().apply {
+                put("type", "HELLO")
+                put("deviceId", deviceId)
+                put("callsign", callsign)
+                put("v", PROTOCOL_VERSION)
+            })
+        }
+
+        override fun onDisconnected(endpointId: String) {
+            connectedEndpoints.remove(endpointId)
+            endpointToDevice.remove(endpointId)?.let(deviceToEndpoint::remove)
+            publishState()
+        }
+    }
+
+    private val payloadCallback = object : PayloadCallback() {
+        override fun onPayloadReceived(endpointId: String, payload: Payload) {
+            val bytes = payload.asBytes() ?: return
+            if (bytes.size > MAX_MESSAGE_BYTES) return
+            runCatching { processJson(endpointId, JSONObject(String(bytes, Charsets.UTF_8))) }
+        }
+        override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) = Unit
+    }
+
+    private fun processJson(endpointId: String, json: JSONObject) {
+        when (json.optString("type")) {
+            "HELLO" -> {
+                val remoteId = json.optString("deviceId")
+                val remoteCallsign = json.optString("callsign").take(32)
+                if (remoteId.length < 8 || remoteCallsign.isBlank() || remoteId == deviceId) return
+                endpointToDevice[endpointId] = remoteId
+                deviceToEndpoint[remoteId] = endpointId
+                val expected = scannedPeer
+                if (expected != null && expected.deviceId != remoteId) {
+                    client.disconnectFromEndpoint(endpointId)
+                    fail("QR не відповідає знайденій ідентичності")
+                    return
+                }
+                val existing = contacts[remoteId]
+                if (existing?.trusted == true) {
+                    contacts[remoteId] = existing.copy(lastSeenEpochMs = System.currentTimeMillis())
+                    persist()
+                    publishState()
+                } else {
+                    pendingKeys[remoteId] = if (expected?.deviceId == remoteId) expected.pairKey else pairKey
+                    _state.update {
+                        it.copy(pendingPairing = PendingPairingProposal(
+                            remoteId, remoteCallsign, endpointTokens[endpointId] ?: "Nearby", authDigits[endpointId] ?: shortSas(deviceId, remoteId)
+                        ), error = null)
                     }
-                } catch (_: CancellationException) {
-                    break
-                } catch (t: Throwable) {
-                    _state.update { it.copy(transportHealthy = false, error = "Transport failed: ${t.message}") }
-                    serverSocket?.close()
-                    serverSocket = null
-                    kotlinx.coroutines.delay(500)
                 }
             }
+            "CHAT" -> receiveChat(endpointId, json)
+            "ACK" -> receiveAck(endpointId, json)
         }
     }
 
-    private suspend fun handleClient(client: Socket) {
-        try {
-            client.soTimeout = SOCKET_READ_TIMEOUT_MS
-            val data = ByteArrayOutputStream()
-            client.getInputStream().use { input ->
-                val buffer = ByteArray(1024)
-                var n = input.read(buffer)
-                while (n != -1) {
-                    data.write(buffer, 0, n)
-                    n = input.read(buffer)
-                }
-            }
-            val payload = String(data.toByteArray(), Charsets.UTF_8)
-            if (payload.isBlank()) return
-            processFrame(payload)
-        } catch (_: Throwable) {
-            // Intentionally silent to keep diagnostics non-sensitive.
-        } finally {
-            runCatching { client.close() }
+    private fun receiveChat(endpointId: String, json: JSONObject) {
+        val messageId = json.optString("messageId")
+        val from = json.optString("from")
+        val to = json.optString("to")
+        var hops = json.optInt("hops", 8)
+        if (messageId.isBlank() || !seenFrames.add(messageId) || hops <= 0) return
+        if (to == deviceId) {
+            val contact = contacts[from] ?: return
+            if (!contact.trusted) return
+            val body = decryptBody(from, json.optString("nonce"), json.optString("ciphertext")) ?: return
+            append(ChatMessage(messageId, from, body, MessageDirection.INCOMING, DeliveryState.DELIVERED), from)
+            sendJson(endpointId, JSONObject().apply {
+                put("type", "ACK"); put("messageId", messageId); put("from", deviceId); put("to", from); put("hops", 8)
+            })
+        } else if (_state.value.relayEnabled) {
+            hops -= 1
+            json.put("hops", hops)
+            forwardExcept(endpointId, json)
+            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
         }
     }
 
-    private suspend fun processFrame(rawFrame: String) {
-        try {
-            val root = JSONObject(rawFrame)
-            val type = root.getString("type")
-            val messageId = root.getString("messageId")
-            val fromDeviceId = root.getString("fromDeviceId")
-            val toDeviceId = root.getString("toDeviceId")
-            when (type) {
-                "CHAT" -> {
-                    if (toDeviceId != localDeviceId) return
-                    val body = root.getString("payload")
-                    val contact = runningContacts[toDeviceId] ?: runningContacts.values.find { it.id == fromDeviceId }
-                    if (contact == null) {
-                        upsertContact(PendingPairingProposal(id = fromDeviceId, callsign = fromDeviceId, address = "?", sas = shortSas(localDeviceId, fromDeviceId)))
-                    }
-                    val normalizedContactId = fromDeviceId
-                    ensureContactVisible(normalizedContactId)
-                    appendMessage(
-                        ChatMessage(
-                            id = messageId,
-                            contactId = normalizedContactId,
-                            body = body,
-                            direction = MessageDirection.INCOMING,
-                            state = DeliveryState.DELIVERED
-                        ),
-                        normalizedContactId
-                    )
-                    sendFrame(normalizedContactId, Frame("ACK", messageId, localDeviceId, fromDeviceId))
-                }
-                "ACK" -> {
-                    if (toDeviceId != localDeviceId) return
-                    ackWaiters.remove(messageId)?.complete(true)
-                }
-            }
-        } catch (_: Throwable) {
-            // Keep runtime silent here to avoid leaking transport payload detail into logs.
+    private fun receiveAck(endpointId: String, json: JSONObject) {
+        val messageId = json.optString("messageId")
+        if (messageId.isBlank() || !seenFrames.add("ack:$messageId")) return
+        val to = json.optString("to")
+        if (to == deviceId) {
+            val contactId = pendingAcks.remove(messageId) ?: return
+            updateMessage(contactId, messageId, DeliveryState.DELIVERED)
+        } else if (_state.value.relayEnabled && json.optInt("hops", 0) > 0) {
+            json.put("hops", json.optInt("hops") - 1)
+            forwardExcept(endpointId, json)
+            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
         }
-    }
-
-    fun stop() {
-        scope.cancel()
-        runCatching { serverSocket?.close() }
-        serverSocket = null
     }
 
     fun requestOwnPairingPayload(): String {
-        val endpoint = state.value.endpoint
-        val payload = JSONObject().apply {
-            put("v", LOCAL_DEMO_VERSION)
-            put("deviceId", localDeviceId)
-            put("callsign", callsign)
-            put("endpoint", endpoint)
-        }.toString()
-        val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(payload.toByteArray())
+        val encoded = JSONObject().apply {
+            put("v", PROTOCOL_VERSION); put("deviceId", deviceId); put("callsign", callsign); put("token", discoveryToken); put("pairKey", pairKey)
+            put("expiresAt", System.currentTimeMillis() + QR_VALIDITY_MS)
+        }.toString().toByteArray().let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
         return "tactical:$encoded"
     }
 
     fun proposePairing(raw: String): PendingPairingProposal? {
-        val parsed = parsePairingPayload(raw) ?: return null
-        if (parsed.version != LOCAL_DEMO_VERSION) return null
-        if (parsed.deviceId == localDeviceId) return null
-        val sas = shortSas(localDeviceId, parsed.deviceId)
-        val proposal = PendingPairingProposal(
-            id = parsed.deviceId,
-            callsign = parsed.callsign,
-            address = "${parsed.ip}:${parsed.port}",
-            sas = sas
-        )
-        _state.update { it.copy(pendingPairing = proposal, error = null) }
-        return proposal
+        val parsed = parseQr(raw) ?: return null
+        scannedPeer = parsed
+        discovered[parsed.token]?.let { endpointId ->
+            client.requestConnection(discoveryToken, endpointId, lifecycle)
+                .addOnFailureListener { fail("Не вдалося підключитися до QR-вузла", it) }
+        }
+        _state.update { it.copy(error = "QR прийнято. Шукаємо вузол поблизу…") }
+        return PendingPairingProposal(parsed.deviceId, parsed.callsign, "Пошук Nearby", shortSas(deviceId, parsed.deviceId))
     }
+
+    private fun parseQr(raw: String): ScannedPeer? = runCatching {
+        val encoded = raw.trim().removePrefix("tactical:")
+        require(raw.trim().startsWith("tactical:"))
+        val root = JSONObject(String(Base64.getUrlDecoder().decode(encoded), Charsets.UTF_8))
+        require(root.getString("v") == PROTOCOL_VERSION)
+        require(root.getLong("expiresAt") >= System.currentTimeMillis())
+        ScannedPeer(root.getString("deviceId"), root.getString("callsign").take(32), root.getString("token"), root.getString("pairKey"))
+    }.getOrNull()?.takeIf { it.deviceId.length >= 8 && it.callsign.isNotBlank() && it.token.length >= 8 && it.pairKey.length >= 32 && it.deviceId != deviceId }
 
     fun acceptPairing(): Boolean {
         val pending = _state.value.pendingPairing ?: return false
-        val contact = MeshContact(
-            id = pending.id,
-            callsign = pending.callsign,
-            address = pending.address,
-            sas = pending.sas,
-            trusted = true,
-            createdAtEpochMs = System.currentTimeMillis()
-        )
-        upsertContact(contact)
+        contacts[pending.id] = MeshContact(pending.id, pending.callsign, pending.address, pending.sas, true, System.currentTimeMillis(), System.currentTimeMillis())
+        contactKeys[pending.id] = pendingKeys.remove(pending.id) ?: return false
+        if (scannedPeer?.deviceId != pending.id) {
+            pairKey = randomToken(32)
+            prefs.edit().putString(PREFS_PAIR_KEY, pairKey).apply()
+        }
+        scannedPeer = null
         _state.update { it.copy(pendingPairing = null, error = null) }
+        persist(); publishState()
         return true
     }
 
     fun rejectPairing() {
-        _state.update { it.copy(pendingPairing = null, error = null) }
+        val pending = _state.value.pendingPairing
+        pending?.let { deviceToEndpoint[it.id] }?.let(client::disconnectFromEndpoint)
+        scannedPeer = null
+        _state.update { it.copy(pendingPairing = null) }
+    }
+
+    fun setRelayEnabled(enabled: Boolean) {
+        _state.update { it.copy(relayEnabled = enabled) }
     }
 
     fun sendMessage(contactId: String, body: String) {
-        if (body.isBlank()) return
-        val contact = _state.value.contacts.firstOrNull { it.id == contactId } ?: return
+        val clean = body.trim()
+        if (clean.isBlank() || clean.toByteArray().size > 2048 || contacts[contactId]?.trusted != true) return
         val messageId = UUID.randomUUID().toString()
-        val msg = ChatMessage(messageId, contact.id, body.trim(), MessageDirection.OUTGOING, DeliveryState.QUEUED)
-        appendMessage(msg, contact.id)
-        updateMessageState(contact.id, messageId, DeliveryState.IN_TRANSIT)
-        val deferred = CompletableDeferred<Boolean>()
-        ackWaiters[messageId] = deferred
+        append(ChatMessage(messageId, contactId, clean, MessageDirection.OUTGOING, DeliveryState.QUEUED), contactId)
+        val frame = JSONObject().apply {
+            val encrypted = encryptBody(contactId, clean) ?: return
+            put("type", "CHAT"); put("messageId", messageId); put("from", deviceId); put("to", contactId)
+            put("nonce", encrypted.first); put("ciphertext", encrypted.second); put("hops", 8)
+        }
+        pendingAcks[messageId] = contactId
+        updateMessage(contactId, messageId, DeliveryState.IN_TRANSIT)
+        val direct = deviceToEndpoint[contactId]
+        if (direct != null) sendJson(direct, frame) else forwardExcept(null, frame)
         scope.launch {
-            val ok = try {
-                sendFrame(contact.id, Frame("CHAT", messageId, localDeviceId, contact.id, msg.body))
-                withTimeoutOrNull(FRAME_TIMEOUT_MS) { deferred.await() } == true
-            } catch (_: Throwable) {
-                false
+            delay(DELIVERY_TIMEOUT_MS)
+            if (pendingAcks.remove(messageId) != null) updateMessage(contactId, messageId, DeliveryState.FAILED, "Немає підтвердження доставки")
+        }
+    }
+
+    private fun sendJson(endpointId: String, json: JSONObject) {
+        client.sendPayload(endpointId, Payload.fromBytes(json.toString().toByteArray(Charsets.UTF_8)))
+            .addOnFailureListener { fail("Помилка передачі Nearby", it) }
+    }
+
+    private fun forwardExcept(excluded: String?, json: JSONObject) {
+        connectedEndpoints.filter { it != excluded }.forEach { sendJson(it, json) }
+    }
+
+    private fun encryptBody(contactId: String, body: String): Pair<String, String>? = runCatching {
+        val key = Base64.getUrlDecoder().decode(contactKeys[contactId])
+        val nonce = ByteArray(12).also(SecureRandom()::nextBytes)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+        Base64.getUrlEncoder().withoutPadding().encodeToString(nonce) to
+            Base64.getUrlEncoder().withoutPadding().encodeToString(cipher.doFinal(body.toByteArray(Charsets.UTF_8)))
+    }.getOrNull()
+
+    private fun decryptBody(contactId: String, nonceValue: String, ciphertextValue: String): String? = runCatching {
+        val key = Base64.getUrlDecoder().decode(contactKeys[contactId])
+        val nonce = Base64.getUrlDecoder().decode(nonceValue)
+        val ciphertext = Base64.getUrlDecoder().decode(ciphertextValue)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+        String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+    }.getOrNull()
+
+    private fun append(message: ChatMessage, contactId: String) {
+        val list = conversations.getOrPut(contactId) { mutableListOf() }
+        synchronized(list) { if (list.none { it.id == message.id }) list.add(message) }
+        persist(); publishState()
+    }
+
+    private fun updateMessage(contactId: String, id: String, state: DeliveryState, reason: String? = null) {
+        conversations[contactId]?.let { list ->
+            synchronized(list) {
+                val index = list.indexOfFirst { it.id == id }
+                if (index >= 0) list[index] = list[index].copy(state = state, reason = reason)
             }
-            ackWaiters.remove(messageId)
-            updateMessageState(contact.id, messageId, if (ok) DeliveryState.DELIVERED else DeliveryState.FAILED)
         }
+        persist(); publishState()
     }
 
-    private suspend fun sendFrame(contactId: String, frame: Frame): Boolean {
-        val contact = _state.value.contacts.firstOrNull { it.id == contactId } ?: return false
-        val hostPort = contact.address.split(":")
-        val host = hostPort.firstOrNull() ?: return false
-        val port = hostPort.getOrNull(1)?.toIntOrNull() ?: return false
-        val payload = frame.toJson()
-        return withContext(Dispatchers.IO) {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(host, port), SOCKET_CONNECT_TIMEOUT_MS)
-                val out = socket.getOutputStream()
-                out.write(payload.toByteArray(Charsets.UTF_8))
-                out.flush()
+    private fun publishState() {
+        _state.update { current -> current.copy(
+            contacts = contacts.values.sortedBy { it.callsign },
+            conversations = conversations.mapValues { (_, v) -> synchronized(v) { v.toList() } },
+            activeLinks = connectedEndpoints.size,
+            endpoint = "Nearby • ${connectedEndpoints.size} link(s)",
+        ) }
+    }
+
+    private fun persist() {
+        val contactJson = JSONArray().apply { contacts.values.forEach { c -> put(JSONObject().apply {
+            put("id", c.id); put("callsign", c.callsign); put("token", c.address); put("sas", c.sas); put("created", c.createdAtEpochMs); put("seen", c.lastSeenEpochMs ?: 0)
+        }) } }
+        val messageJson = JSONArray().apply { conversations.values.flatten().takeLast(500).forEach { m -> put(JSONObject().apply {
+            put("id", m.id); put("contact", m.contactId); put("body", m.body); put("direction", m.direction.name); put("state", m.state.name); put("reason", m.reason); put("created", m.createdAtEpochMs)
+        }) } }
+        val keyJson = JSONObject().apply { contactKeys.forEach { (id, key) -> put(id, key) } }
+        prefs.edit().putString(PREFS_CONTACTS, contactJson.toString()).putString(PREFS_MESSAGES, messageJson.toString()).putString(PREFS_CONTACT_KEYS, keyJson.toString()).apply()
+    }
+
+    private fun restore() {
+        runCatching {
+            val keys = JSONObject(prefs.getString(PREFS_CONTACT_KEYS, "{}") ?: "{}")
+            keys.keys().forEach { id -> contactKeys[id] = keys.getString(id) }
+        }
+        runCatching {
+            val array = JSONArray(prefs.getString(PREFS_CONTACTS, "[]") ?: "[]")
+            for (i in 0 until array.length()) array.getJSONObject(i).let { o -> contacts[o.getString("id")] = MeshContact(
+                o.getString("id"), o.getString("callsign"), o.optString("token", "Nearby"), o.getString("sas"), true, o.getLong("created"), o.optLong("seen").takeIf { it > 0 }
+            ) }
+        }
+        runCatching {
+            val array = JSONArray(prefs.getString(PREFS_MESSAGES, "[]") ?: "[]")
+            for (i in 0 until array.length()) array.getJSONObject(i).let { o ->
+                val m = ChatMessage(o.getString("id"), o.getString("contact"), o.getString("body"), MessageDirection.valueOf(o.getString("direction")), DeliveryState.valueOf(o.getString("state")), o.optString("reason").takeIf { it.isNotBlank() && it != "null" }, o.getLong("created"))
+                conversations.getOrPut(m.contactId) { mutableListOf() }.add(m)
             }
-            true
         }
     }
 
-    private fun parsePairingPayload(raw: String): ParsedPairing? {
-        val normalized = raw.trim()
-        if (!normalized.startsWith("tactical:")) return null
-        val encoded = normalized.removePrefix("tactical:")
-        val decoded = runCatching { String(Base64.getUrlDecoder().decode(encoded)) }.getOrNull() ?: return null
-        val root = runCatching { JSONObject(decoded) }.getOrNull() ?: return null
-        val version = root.optString("v", "")
-        val callsign = root.optString("callsign", "").trim()
-        val deviceId = root.optString("deviceId", "").trim()
-        val endpoint = root.optString("endpoint", "").trim()
-        if (version.length < 2 || callsign.length < MIN_CONTACT_CALLSIGN_LENGTH || deviceId.length < 8 || !endpoint.contains(":")) return null
-        val parts = endpoint.split(":")
-        val ip = parts.firstOrNull() ?: return null
-        val port = parts.getOrNull(1)?.toIntOrNull() ?: return null
-        return ParsedPairing(version = version, callsign = callsign, deviceId = deviceId, ip = ip, port = max(1, port))
+    private fun fail(message: String, throwable: Throwable? = null) {
+        _state.update { it.copy(error = if (throwable?.message.isNullOrBlank()) message else "$message: ${throwable?.message}") }
     }
 
-    private fun ensureContactVisible(contactId: String) {
-        val exists = runningContacts.containsKey(contactId)
-        if (!exists) {
-            runningContacts[contactId] = MeshContact(
-                id = contactId,
-                callsign = "UNKNOWN",
-                address = "?",
-                sas = shortSas(localDeviceId, contactId),
-                trusted = false,
-                createdAtEpochMs = System.currentTimeMillis()
-            )
-            rebuildContactsState()
-        }
+    fun stop() {
+        stopRadio()
+        scope.cancel()
     }
-
-    private fun upsertContact(contact: MeshContact) {
-        runningContacts[contact.id] = contact.copy(lastSeenEpochMs = System.currentTimeMillis())
-        rebuildContactsState()
-    }
-
-    private fun upsertContact(proposal: PendingPairingProposal) {
-        runningContacts[proposal.id] = MeshContact(
-            id = proposal.id,
-            callsign = proposal.callsign,
-            address = proposal.address,
-            sas = proposal.sas,
-            trusted = false,
-            createdAtEpochMs = System.currentTimeMillis()
-        )
-        rebuildContactsState()
-    }
-
-    private fun rebuildContactsState() {
-        _state.update { current ->
-            current.copy(
-                contacts = runningContacts.values.map { it }
-            )
-        }
-    }
-
-    private fun appendMessage(message: ChatMessage, contactId: String) {
-        val list = runningConversations.getOrPut(contactId) { mutableListOf() }
-        if (list.none { it.id == message.id }) {
-            list.add(message)
-        }
-        runningConversations[contactId] = list
-        syncConversationsToState()
-    }
-
-    private fun updateMessageState(contactId: String, messageId: String, state: DeliveryState) {
-        val list = runningConversations[contactId] ?: return
-        val idx = list.indexOfFirst { it.id == messageId }
-        if (idx < 0) return
-        list[idx] = list[idx].copy(state = state)
-        runningConversations[contactId] = list
-        syncConversationsToState()
-    }
-
-    private fun syncConversationsToState() {
-        _state.update { current ->
-            current.copy(
-                conversations = runningConversations.mapValues { (_, value) -> value.toList() },
-            )
-        }
-    }
-}
-
-private fun discoverLocalIp(): String? {
-    val interfaces = try {
-        Collections.list(NetworkInterface.getNetworkInterfaces())
-    } catch (_: Exception) {
-        return null
-    }
-    for (iface in interfaces) {
-        if (!iface.isUp || iface.isLoopback) continue
-        val addresses = iface.inetAddresses.toList().filterNotNull()
-        for (address in addresses) {
-            val host = address.hostAddress ?: continue
-            if (host.contains(":")) continue
-            if (host == "127.0.0.1") continue
-            if (host.startsWith("192.") || host.startsWith("10.") || host.startsWith("172.") || host.startsWith("169.254.")) return host
-        }
-    }
-    return null
 }

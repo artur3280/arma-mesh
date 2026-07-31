@@ -1,10 +1,18 @@
 package mesh.tactical.android
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color.BLACK
 import android.graphics.Color.WHITE
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.LocalActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -55,10 +66,15 @@ private val Amber = androidx.compose.ui.graphics.Color(0xFFFFC857)
 
 @Composable
 private fun TacticalMeshApp() {
-    var callsign by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE) }
+    var callsign by remember { mutableStateOf(prefs.getString("callsign", "").orEmpty()) }
     MaterialTheme(colorScheme = darkColorScheme(primary = TacticalGreen, secondary = Amber, background = Night, surface = Panel)) {
         Surface(Modifier.fillMaxSize()) {
-            if (callsign.isBlank()) Onboarding { callsign = it } else MeshHome(callsign)
+            if (callsign.isBlank()) Onboarding {
+                prefs.edit().putString("callsign", it).apply()
+                callsign = it
+            } else MeshHome(callsign)
         }
     }
 }
@@ -109,6 +125,38 @@ private fun MeshHome(callsign: String) {
     var scanPayload by remember { mutableStateOf("") }
     var scanResultMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val radioPermissions = remember {
+        buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Manifest.permission.BLUETOOTH_SCAN)
+                add(Manifest.permission.BLUETOOTH_ADVERTISE)
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+            } else {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.NEARBY_WIFI_DEVICES)
+        }.toTypedArray()
+    }
+    fun radioGranted(): Boolean = radioPermissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+    val radioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        runtime.setPermissionsGranted(radioGranted())
+    }
+    val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val raw = result.contents
+        if (raw.isNullOrBlank()) return@rememberLauncherForActivityResult
+        val success = runtime.proposePairing(raw) != null
+        scanResultMessage = context.getString(if (success) R.string.pairing_searching else R.string.scan_invalid)
+    }
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scanLauncher.launch(ScanOptions().apply {
+            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            setPrompt(context.getString(R.string.camera_scan_prompt))
+            setBeepEnabled(false)
+            setOrientationLocked(false)
+        }) else scanResultMessage = context.getString(R.string.camera_permission_denied)
+    }
+
+    LaunchedEffect(runtime) { runtime.setPermissionsGranted(radioGranted()) }
 
     DisposableEffect(runtime) {
         onDispose { runtime.stop() }
@@ -180,7 +228,11 @@ private fun MeshHome(callsign: String) {
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (tab) {
-                Tab.NETWORK -> NetworkScreen(state)
+                Tab.NETWORK -> NetworkScreen(
+                    state,
+                    onRequestPermissions = { radioPermissionLauncher.launch(radioPermissions) },
+                    onRelayChange = runtime::setRelayEnabled,
+                )
                 Tab.CHAT -> ChatScreen(
                     state = state,
                     selectedContactId = selectedContactId,
@@ -202,7 +254,17 @@ private fun MeshHome(callsign: String) {
                             scanResultMessage = context.getString(R.string.scan_invalid)
                         }
                     },
-                    onOpenMyQr = { showMyQr = true }
+                    onOpenMyQr = { showMyQr = true },
+                    onScanQr = {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                            scanLauncher.launch(ScanOptions().apply {
+                                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                setPrompt(context.getString(R.string.camera_scan_prompt))
+                                setBeepEnabled(false)
+                                setOrientationLocked(false)
+                            })
+                        } else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
                 )
             }
         }
@@ -213,10 +275,21 @@ private fun MeshHome(callsign: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NetworkScreen(state: MeshUiState) {
+private fun NetworkScreen(state: MeshUiState, onRequestPermissions: () -> Unit, onRelayChange: (Boolean) -> Unit) {
     val trustedContacts = state.contacts.count { it.trusted }
     val queued = state.conversations.values.flatten().count { it.state == DeliveryState.QUEUED || it.state == DeliveryState.IN_TRANSIT }
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!state.permissionsGranted) item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.permissions_title), fontWeight = FontWeight.Bold, color = Amber)
+                    Text(stringResource(R.string.permissions_explanation))
+                    Button(onClick = onRequestPermissions, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        Text(stringResource(R.string.permissions_grant))
+                    }
+                }
+            }
+        }
         item {
             StatusCard(
                 stringResource(R.string.network_transport_title),
@@ -225,13 +298,24 @@ private fun NetworkScreen(state: MeshUiState) {
                 Icons.Default.Send
             )
         }
-        item { StatusCard(stringResource(R.string.network_relay_title), stringResource(R.string.network_relay_detail), TacticalGreen, Icons.Default.Lock) }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Lock, null, tint = if (state.relayEnabled) TacticalGreen else Amber, modifier = Modifier.size(48.dp))
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(stringResource(R.string.network_relay_title), fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.network_relay_live_detail, state.relayedFrames))
+                    }
+                    Switch(checked = state.relayEnabled, onCheckedChange = onRelayChange)
+                }
+            }
+        }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(18.dp)) {
                     Text(stringResource(R.string.diagnostics_title), color = TacticalGreen, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
-                    Metric(stringResource(R.string.metric_peers_label), state.contacts.size.toString())
+                    Metric(stringResource(R.string.metric_peers_label), state.activeLinks.toString())
                     Metric(stringResource(R.string.metric_trusted_contacts_label), trustedContacts.toString())
                     Metric(stringResource(R.string.metric_protocol_label), "v1")
                     Metric(stringResource(R.string.metric_queued_label), queued.toString())
@@ -382,7 +466,8 @@ private fun DevicesScreen(
     scanPayload: String,
     onScanPayloadChange: (String) -> Unit,
     onApplyPairing: (String) -> Unit,
-    onOpenMyQr: () -> Unit
+    onOpenMyQr: () -> Unit,
+    onScanQr: () -> Unit,
 ) {
     val contacts = state.contacts
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -401,6 +486,11 @@ private fun DevicesScreen(
                 Text(stringResource(R.string.nodes_my_qr))
             }
             Spacer(Modifier.width(12.dp))
+            Button(onClick = onScanQr, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                Icon(Icons.Default.Add, null)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.nodes_scan))
+            }
         }
         OutlinedTextField(
             value = scanPayload,
@@ -433,7 +523,7 @@ private fun DevicesScreen(
                             Text(contact.sas, color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
                         }
                         Text(stringResource(R.string.nodes_last_seen_label, formatTime(contact.lastSeenEpochMs)), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 11.sp)
-                        Text(contact.address, color = androidx.compose.ui.graphics.Color.LightGray, fontSize = 11.sp)
+                        Text(stringResource(if (state.activeLinks > 0) R.string.contact_link_available else R.string.contact_link_waiting), color = androidx.compose.ui.graphics.Color.LightGray, fontSize = 11.sp)
                     }
                 }
             }
@@ -443,6 +533,11 @@ private fun DevicesScreen(
 
 @Composable
 private fun QrDialog(payload: String, onDismiss: () -> Unit) {
+    val activity = LocalActivity.current
+    DisposableEffect(activity) {
+        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
     val bitmap = remember(payload) { rememberQrBitmap(payload) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -453,7 +548,6 @@ private fun QrDialog(payload: String, onDismiss: () -> Unit) {
                     Image(bitmap = it.asImageBitmap(), contentDescription = stringResource(R.string.nodes_my_qr), modifier = Modifier.size(220.dp))
                 }
                 Text(stringResource(R.string.qr_hint), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
-                Text(payload, fontSize = 10.sp, color = androidx.compose.ui.graphics.Color.Gray)
             }
         },
         confirmButton = {

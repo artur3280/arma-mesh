@@ -48,9 +48,12 @@
     <string name="pairing_accepted">Контакт додано</string>
     <string name="pairing_rejected">Запит скасовано</string>
     <string name="pairing_pending">Очікування підтвердження пірінгу</string>
+    <string name="pairing_searching">QR прочитано. Шукаємо вузол через Nearby…</string>
     <string name="error_transport">Transport: %1$s</string>
     <string name="contact_trusted">Довірений</string>
     <string name="contact_untrusted">Не довірений</string>
+    <string name="contact_link_available">Локальний канал Nearby доступний</string>
+    <string name="contact_link_waiting">Очікування локального каналу</string>
     <string name="action_scan">Сканувати</string>
     <string name="action_apply">Застосувати</string>
     <string name="action_close">Закрити</string>
@@ -59,6 +62,7 @@
     <string name="network_transport_detail">Очікує Nearby Adapter</string>
     <string name="network_relay_title">РЕЛЕЙНА ЧЕРГА</string>
     <string name="network_relay_detail">0 зашифрованих конвертів</string>
+    <string name="network_relay_live_detail">Переслано кадрів: %1$d</string>
     <string name="network_internet_title">Інтернет</string>
     <string name="network_internet_detail">Не потрібен</string>
     <string name="diagnostics_title">ДІАГНОСТИКА</string>
@@ -74,4 +78,9 @@
     <string name="nodes_my_qr">МОЄ QR</string>
     <string name="nodes_scan">СКАНУВАТИ</string>
     <string name="nodes_empty_hint">Довірені контакти з’являться тут після взаємного підтвердження SAS.</string>
+    <string name="permissions_title">Потрібен доступ до локальних радіоканалів</string>
+    <string name="permissions_explanation">Bluetooth і Wi-Fi потрібні для пошуку сусідніх вузлів та передачі даних без центрального сервера. Геолокація запитується лише на старих версіях Android через вимоги платформи.</string>
+    <string name="permissions_grant">НАДАТИ ДОЗВОЛИ</string>
+    <string name="camera_scan_prompt">Наведіть камеру на QR-код іншого вузла</string>
+    <string name="camera_permission_denied">Дозвіл камери не надано. Сканування QR недоступне.</string>
 </resources>

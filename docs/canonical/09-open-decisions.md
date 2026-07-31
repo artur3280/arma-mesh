@@ -18,6 +18,18 @@
 | OD-11 | P1 | Screenshot blocking scope | threat/operational/accessibility review | release hardening |
 | OD-12 | P2 | Attachments format and limits | separate ADR, chunk/resume/quota/battery prototype | attachments milestone |
 
+## Стендовый adapter 2026-07-31
+
+До закрытия `OD-01`, `OD-05` и `OD-06` Android debug build использует явно
+ограниченный стендовый путь: Nearby `P2P_CLUSTER`, QR-derived случайный ключ,
+AES-256-GCM через JCA и encrypted preferences с Android Keystore. Он позволяет
+провести physical-device spike, но не закрывает Signal session, SQLCipher,
+signed prekey bundle или product-ready gates.
+
+Системный Wi-Fi repeater не является частью adapter: обычное приложение без
+OEM/system privileges не управляет этим режимом. Статус `relay` означает
+application-layer пересылку ciphertext по Nearby links согласно ADR-0004.
+
 ## Зафиксированные, не открытые решения
 
 - Продукт — tactical data mesh, не messenger.

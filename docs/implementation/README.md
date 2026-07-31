@@ -1,7 +1,7 @@
 # Implementation status — mesh-core prototype
 
-Дата проверки: 2026-07-31. Статус: **собираемый Android UI + host-side
-mesh-core; не завершённый radio/crypto MVP и не product-ready**.
+Дата проверки: 2026-07-31. Статус: **Android working prototype + host-side
+mesh-core; не завершённый security-reviewed MVP и не product-ready**.
 
 Этот каталог связывает первый программный инкремент с каноническими
 требованиями. Он намеренно не объявляет закрытыми hardware- и security-gates,
@@ -19,27 +19,31 @@ mesh-core; не завершённый radio/crypto MVP и не product-ready**.
 | `CORE-E2E-001` | `FR-RELAY-01`, AC-04/05/07 (host evidence only) | executable A—R1—R2—B scenario: opaque envelope is retained, forwarded twice, origin-verified, then acknowledged by a recipient-signed receipt | `FunctionalScenarioTest`, installed smoke application |
 | `ANDROID-UI-001` | `NFR-UX-01`, UX sections 3–9 (partial) | Compose onboarding, network diagnostics, empty chat and trusted-device surfaces with 48dp actions and non-color text status | `:app:assembleDebug`, `:app:lintDebug` |
 | `ANDROID-BUILD-001` | `NFR-COMP-01` (build evidence) | Android application pins `minSdk=29`, `compileSdk/targetSdk=36`; debug APK is produced and signature-verified | `build/apk/tactical-mesh-debug.apk`, `SHA256SUMS` |
+| `ANDROID-PERM-001` | `FR-DISC-01`, UX section 5 | Runtime permissions для Bluetooth/Wi-Fi/location по API level и отдельный camera flow | build/lint; device acceptance pending |
+| `ANDROID-PAIR-001` | `FR-PAIR-01`, AC-02 (частично) | Show QR, camera QR scanner, Nearby discovery и двухстороннее SAS-подтверждение | two-device acceptance pending |
+| `ANDROID-RADIO-001` | `FR-DISC-01`, ADR-0002 | Nearby `P2P_CLUSTER`: advertise/discover и reconnect известных peers | OD-01 evidence pending |
+| `ANDROID-MSG-001` | `FR-MSG-01`, `FR-ACK-01`, AC-03 (частично) | AES-256-GCM endpoint payload, ACK-driven status и durable history | security review/device acceptance pending |
+| `ANDROID-RELAY-001` | `FR-RELAY-01/02`, ADR-0004 (частично) | flooding, dedup, hop decrement, ciphertext-only forwarding и live counter | durable queue/four-device acceptance pending |
 
 `ciphertext` является только непрозрачным байтовым полем: endpoint encryption
 не подменена самописной криптографией. Ни один API прототипа не логирует
 plaintext, ключи, QR или полные идентификаторы (`NFR-SEC-03`).
 
-## Намеренно не реализовано до закрытия P0
+## Оставшиеся блокировки
 
-- Android/Compose UI, permissions и Nearby transport: `OD-01` требует
-  четырёх физических устройств и OEM/API evidence.
+- Полное закрытие Nearby transport: `OD-01` требует четырёх физических
+  устройств и OEM/API evidence; компиляция не заменяет radio test.
 - Signal session/prekey/pairing: `OD-05` требует проверенной и закреплённой
   версии libsignal, ABI/license/migration evidence.
-- Room + SQLCipher + Android Keystore durability: `OD-06` требует выбранной
-  версии и проверенного wrapping/migration design.
+- Room + SQLCipher durability: `OD-06` остаётся открыт. Стенд хранит identity,
+  contact keys и историю через encrypted preferences с Android Keystore.
 - Production constants, retry/backoff/retention и performance gates: `OD-04`
   требует hardware benchmark.
 - AC-01…AC-08 как целостный MVP: необходим physical-device runbook и
   независимый security review.
 
-Это не отклонение от спецификации: блокировки уже перечислены в
-`docs/canonical/09-open-decisions.md`. Реализованный код не подключён к radio и
-не создаёт неподтверждённый security boundary.
+Ограниченный QR-derived symmetric key и AES-GCM adapter не заменяет
+libsignal/X3DH и не является основанием для production security claims.
 
 ## Воспроизводимая проверка
 
@@ -55,9 +59,9 @@ plaintext, ключи, QR или полные идентификаторы (`NFR
 Host scenario A—R1—R2—B: relays=2, remainingHops=6, status=DELIVERED
 ```
 
-Команды подтверждают host-side tests/smoke launch, Android compilation и lint.
-Они не подтверждают запуск на устройстве, radio topology, encrypted persistence,
-endpoint encryption или эксплуатационную безопасность.
+Команды подтверждают host-side tests, Android compilation и lint. Они не
+подтверждают radio topology, process-death durability, security design или
+эксплуатационную безопасность; это проверяется physical-device runbook.
 
 Debug APK для ручной установки находится в `build/apk/`. Это development
 artifact, подписанный стандартным debug key; он не является release-кандидатом.

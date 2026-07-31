@@ -4,9 +4,11 @@
 центрального сервера, мобильной сети и доступа в интернет. Чат — первая
 пользовательская функция, а не определение продукта.
 
-> Статус: реализованы host-side mesh-core и собираемый Android/Compose UI
-> (onboarding, network, chat и devices). Radio/Signal/storage adapters ещё не
-> реализованы и не прошли полевые, security- или release-проверки; точная
+> Статус: реализованы host-side mesh-core и Android working prototype:
+> украинский Compose UI, runtime permissions, camera QR pairing, Nearby
+> Connections `P2P_CLUSTER`, зашифрованный direct/relay chat и локальное
+> Keystore-backed хранилище. Signal/SQLCipher adapters и полевые,
+> security/release-проверки ещё не завершены; точная
 > матрица покрытия находится в
 > [`docs/implementation/README.md`](docs/implementation/README.md).
 
@@ -109,7 +111,7 @@ Codex-агент использует эти project-local skills при раб�
 
 ## Текущий статус
 
-`Android UI + mesh-core prototype / radio and secure storage adapters pending`.
+`Android + mesh-core working prototype / physical-device and security gates pending`.
 
 До статуса product-ready необходимо закрыть все P0-gates из документа качества,
 включая hardware-испытания, криптографическую проверку, battery/thermal тесты,

@@ -9,6 +9,7 @@
     <string name="local_only">ЛОКАЛЬНО</string>
 
     <string name="tab_network">Мережа</string>
+    <string name="tab_alerts">Тривоги</string>
     <string name="tab_chat">Чат</string>
     <string name="tab_nodes">Вузли</string>
     <string name="top_node_label">ВУЗОЛ • ЛОКАЛЬНО</string>
@@ -88,4 +89,37 @@
     <string name="permissions_grant">НАДАТИ ДОЗВОЛИ</string>
     <string name="camera_scan_prompt">Наведіть камеру на QR-код іншого вузла</string>
     <string name="camera_permission_denied">Дозвіл камери не надано. Сканування QR недоступне.</string>
+
+    <string name="alert_screen_title">Швидкі тривоги</string>
+    <string name="alert_screen_hint">Надсилання тривог довіреним вузлам локальної мережі</string>
+    <string name="alert_add">Додати тривогу</string>
+    <string name="alert_empty">Створіть першу кнопку швидкого реагування.</string>
+    <string name="alert_no_contacts">Спочатку додайте хоча б один довірений вузол через QR.</string>
+    <string name="alert_no_recipients">Для цієї тривоги немає доступних одержувачів.</string>
+    <string name="alert_create_title">Нова швидка тривога</string>
+    <string name="alert_icon_label">Тип та іконка</string>
+    <string name="alert_icon_missile">Ракетна небезпека</string>
+    <string name="alert_icon_drone">Загроза БпЛА</string>
+    <string name="alert_icon_air_raid">Повітряна тривога</string>
+    <string name="alert_name_label">Назва кнопки</string>
+    <string name="alert_message_label">Текст тривоги</string>
+    <string name="alert_recipients_label">Одержувачі</string>
+    <string name="alert_everyone">Усім довіреним вузлам</string>
+    <string name="alert_selected_count">Вибрано: %1$d</string>
+    <string name="alert_sound_label">Системний звук</string>
+    <string name="alert_sound_alarm">Системна тривога</string>
+    <string name="alert_sound_notification">Системне сповіщення</string>
+    <string name="alert_sound_ringtone">Системний дзвінок</string>
+    <string name="alert_sound_silent">Без звуку</string>
+    <string name="alert_save">ЗБЕРЕГТИ</string>
+    <string name="alert_cancel">СКАСУВАТИ</string>
+    <string name="alert_send_action">НАДІСЛАТИ: %1$s</string>
+    <string name="alert_info">Статуси прийняття</string>
+    <string name="alert_delete">Видалити кнопку</string>
+    <string name="alert_status_title">Статуси тривоги</string>
+    <string name="alert_not_sent_yet">Тривогу ще не надсилали.</string>
+    <string name="alert_status_accepted">Прийняв</string>
+    <string name="alert_status_not_accepted">Не прийняв</string>
+    <string name="alert_from">Відправник: %1$s</string>
+    <string name="alert_accept">ПРИЙНЯВ</string>
 </resources>

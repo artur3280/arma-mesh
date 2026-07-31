@@ -50,6 +50,8 @@ private const val PREFS_DISCOVERY_TOKEN = "discovery_token"
 private const val PREFS_CONTACTS = "contacts_v2"
 private const val PREFS_MESSAGES = "messages_v2"
 private const val PREFS_CONTACT_KEYS = "contact_keys_v2"
+private const val PREFS_ALERT_PRESETS = "alert_presets_v1"
+private const val PREFS_SENT_ALERTS = "sent_alerts_v1"
 private const val PREFS_PAIR_KEY = "pair_key"
 private const val SERVICE_ID = "mesh.tactical.android.nearby.v1"
 private const val PROTOCOL_VERSION = "tm-nearby-v1"
@@ -94,6 +96,9 @@ data class MeshUiState(
     val endpoint: String,
     val contacts: List<MeshContact> = emptyList(),
     val conversations: Map<String, List<ChatMessage>> = emptyMap(),
+    val alertPresets: List<AlertPreset> = emptyList(),
+    val sentAlerts: List<SentAlert> = emptyList(),
+    val incomingAlert: IncomingAlert? = null,
     val pendingPairing: PendingPairingProposal? = null,
     val transportHealthy: Boolean = false,
     val permissionsGranted: Boolean = false,
@@ -145,6 +150,9 @@ class MeshRuntime(context: Context, private val callsign: String) {
     private val endpointTokens = ConcurrentHashMap<String, String>()
     private val discovered = ConcurrentHashMap<String, String>()
     private val pendingAcks = ConcurrentHashMap<String, String>()
+    private val pendingAlertAcks = ConcurrentHashMap<String, Pair<String, String>>()
+    private val alertPresets = ConcurrentHashMap<String, AlertPreset>()
+    private val sentAlerts = ConcurrentHashMap<String, SentAlert>()
     private val pendingConnectionEndpoints = ConcurrentHashMap.newKeySet<String>()
     private val seenFrames = ConcurrentHashMap.newKeySet<String>()
     private val contactKeys = ConcurrentHashMap<String, String>()
@@ -315,6 +323,8 @@ class MeshRuntime(context: Context, private val callsign: String) {
             }
             "CHAT" -> receiveChat(endpointId, json)
             "ACK" -> receiveAck(endpointId, json)
+            "ALERT" -> receiveAlert(endpointId, json)
+            "ALERT_ACK" -> receiveAlertAck(endpointId, json)
         }
     }
 
@@ -352,6 +362,125 @@ class MeshRuntime(context: Context, private val callsign: String) {
             forwardExcept(endpointId, json)
             _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
         }
+    }
+
+    private fun receiveAlert(endpointId: String, json: JSONObject) {
+        val alertId = json.optString("messageId")
+        val from = json.optString("from")
+        val to = json.optString("to")
+        var hops = json.optInt("hops", 8)
+        if (alertId.isBlank() || !seenFrames.add("alert:$alertId") || hops <= 0) return
+        if (to == deviceId) {
+            val contact = contacts[from]?.takeIf { it.trusted } ?: return
+            val plaintext = decryptBody(from, json.optString("nonce"), json.optString("ciphertext")) ?: return
+            val payload = runCatching { JSONObject(plaintext) }.getOrNull() ?: return
+            val icon = runCatching { AlertIconType.valueOf(payload.getString("icon")) }.getOrNull() ?: return
+            val sound = runCatching { AlertSoundType.valueOf(payload.getString("sound")) }.getOrNull() ?: return
+            _state.update { current -> current.copy(incomingAlert = IncomingAlert(
+                alertId = alertId,
+                sentAlertId = payload.optString("sentAlertId"),
+                fromContactId = from,
+                senderCallsign = contact.callsign,
+                title = payload.optString("title").take(64),
+                message = payload.optString("message").take(512),
+                icon = icon,
+                sound = sound,
+            )) }
+        } else if (_state.value.relayEnabled) {
+            hops -= 1
+            json.put("hops", hops)
+            forwardExcept(endpointId, json)
+            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
+        }
+    }
+
+    private fun receiveAlertAck(endpointId: String, json: JSONObject) {
+        val alertId = json.optString("messageId")
+        if (alertId.isBlank() || !seenFrames.add("alert-ack:$alertId")) return
+        if (json.optString("to") == deviceId) {
+            val pending = pendingAlertAcks.remove(alertId)
+            val sentAlertId = pending?.first ?: json.optString("sentAlertId")
+            val contactId = pending?.second ?: json.optString("from")
+            val stored = sentAlerts[sentAlertId] ?: return
+            if (contacts[contactId]?.trusted != true || stored.recipients.none { it.contactId == contactId }) return
+            updateAlertRecipient(sentAlertId, contactId, AlertReceiptState.ACCEPTED)
+        } else if (_state.value.relayEnabled && json.optInt("hops", 0) > 0) {
+            json.put("hops", json.optInt("hops") - 1)
+            forwardExcept(endpointId, json)
+            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
+        }
+    }
+
+    fun acceptIncomingAlert() {
+        val alert = _state.value.incomingAlert ?: return
+        val frame = JSONObject().apply {
+            put("type", "ALERT_ACK"); put("messageId", alert.alertId); put("from", deviceId)
+            put("to", alert.fromContactId); put("sentAlertId", alert.sentAlertId); put("hops", 8)
+        }
+        deviceToEndpoint[alert.fromContactId]?.let { sendJson(it, frame) } ?: forwardExcept(null, frame)
+        _state.update { it.copy(incomingAlert = null) }
+    }
+
+    fun addAlertPreset(
+        name: String,
+        message: String,
+        icon: AlertIconType,
+        sound: AlertSoundType,
+        sendToAll: Boolean,
+        recipientIds: Set<String>,
+    ): Boolean {
+        val cleanName = name.trim().take(64)
+        val cleanMessage = message.trim().take(512)
+        if (cleanName.isBlank() || cleanMessage.isBlank()) return false
+        if (!sendToAll && recipientIds.none { contacts[it]?.trusted == true }) return false
+        val preset = AlertPreset(UUID.randomUUID().toString(), cleanName, cleanMessage, icon, sound, sendToAll, recipientIds)
+        alertPresets[preset.id] = preset
+        persist(); publishState()
+        return true
+    }
+
+    fun deleteAlertPreset(id: String) {
+        alertPresets.remove(id)
+        persist(); publishState()
+    }
+
+    fun triggerAlert(presetId: String): Boolean {
+        val preset = alertPresets[presetId] ?: return false
+        val recipients = resolveAlertRecipients(preset, contacts.values)
+        if (recipients.isEmpty()) return false
+        val sentId = UUID.randomUUID().toString()
+        sentAlerts[sentId] = SentAlert(
+            sentId, preset.id, preset.name, System.currentTimeMillis(),
+            recipients.map { AlertRecipientStatus(it.id, it.callsign, AlertReceiptState.PENDING) },
+        )
+        recipients.forEach { contact ->
+            val messageId = UUID.randomUUID().toString()
+            val plaintext = JSONObject().apply {
+                put("title", preset.name); put("message", preset.message)
+                put("icon", preset.icon.name); put("sound", preset.sound.name); put("sentAlertId", sentId)
+            }.toString()
+            val encrypted = encryptBody(contact.id, plaintext) ?: run {
+                updateAlertRecipient(sentId, contact.id, AlertReceiptState.NOT_ACCEPTED)
+                return@forEach
+            }
+            val frame = JSONObject().apply {
+                put("type", "ALERT"); put("messageId", messageId); put("from", deviceId); put("to", contact.id)
+                put("nonce", encrypted.first); put("ciphertext", encrypted.second); put("hops", 8)
+            }
+            pendingAlertAcks[messageId] = sentId to contact.id
+            deviceToEndpoint[contact.id]?.let { sendJson(it, frame) } ?: forwardExcept(null, frame)
+            scope.launch {
+                delay(DELIVERY_TIMEOUT_MS)
+                if (pendingAlertAcks.containsKey(messageId)) updateAlertRecipient(sentId, contact.id, AlertReceiptState.NOT_ACCEPTED)
+            }
+        }
+        persist(); publishState()
+        return true
+    }
+
+    private fun updateAlertRecipient(sentAlertId: String, contactId: String, state: AlertReceiptState) {
+        sentAlerts.computeIfPresent(sentAlertId) { _, alert -> alert.withRecipientState(contactId, state) }
+        persist(); publishState()
     }
 
     fun requestOwnPairingPayload(): String {
@@ -469,6 +598,8 @@ class MeshRuntime(context: Context, private val callsign: String) {
         _state.update { current -> current.copy(
             contacts = contacts.values.sortedBy { it.callsign },
             conversations = conversations.mapValues { (_, v) -> synchronized(v) { v.toList() } },
+            alertPresets = alertPresets.values.sortedBy { it.createdAtEpochMs },
+            sentAlerts = sentAlerts.values.sortedByDescending { it.createdAtEpochMs },
             activeLinks = connectedEndpoints.size,
             discoveredPeers = discovered.size,
             knownDiscoveredPeers = discovered.keys.count { token -> contacts.values.any { it.trusted && it.address == token } },
@@ -484,7 +615,19 @@ class MeshRuntime(context: Context, private val callsign: String) {
             put("id", m.id); put("contact", m.contactId); put("body", m.body); put("direction", m.direction.name); put("state", m.state.name); put("reason", m.reason); put("created", m.createdAtEpochMs)
         }) } }
         val keyJson = JSONObject().apply { contactKeys.forEach { (id, key) -> put(id, key) } }
-        prefs.edit().putString(PREFS_CONTACTS, contactJson.toString()).putString(PREFS_MESSAGES, messageJson.toString()).putString(PREFS_CONTACT_KEYS, keyJson.toString()).apply()
+        val presetJson = JSONArray().apply { alertPresets.values.forEach { p -> put(JSONObject().apply {
+            put("id", p.id); put("name", p.name); put("message", p.message); put("icon", p.icon.name); put("sound", p.sound.name)
+            put("all", p.sendToAll); put("recipients", JSONArray(p.recipientIds.toList())); put("created", p.createdAtEpochMs)
+        }) } }
+        val sentJson = JSONArray().apply { sentAlerts.values.sortedByDescending { it.createdAtEpochMs }.take(50).forEach { a -> put(JSONObject().apply {
+            put("id", a.id); put("preset", a.presetId); put("title", a.title); put("created", a.createdAtEpochMs)
+            put("recipients", JSONArray().apply { a.recipients.forEach { r -> put(JSONObject().apply {
+                put("id", r.contactId); put("callsign", r.callsign); put("state", r.state.name)
+            }) } })
+        }) } }
+        prefs.edit().putString(PREFS_CONTACTS, contactJson.toString()).putString(PREFS_MESSAGES, messageJson.toString())
+            .putString(PREFS_CONTACT_KEYS, keyJson.toString()).putString(PREFS_ALERT_PRESETS, presetJson.toString())
+            .putString(PREFS_SENT_ALERTS, sentJson.toString()).apply()
     }
 
     private fun restore() {
@@ -503,6 +646,27 @@ class MeshRuntime(context: Context, private val callsign: String) {
             for (i in 0 until array.length()) array.getJSONObject(i).let { o ->
                 val m = ChatMessage(o.getString("id"), o.getString("contact"), o.getString("body"), MessageDirection.valueOf(o.getString("direction")), DeliveryState.valueOf(o.getString("state")), o.optString("reason").takeIf { it.isNotBlank() && it != "null" }, o.getLong("created"))
                 conversations.getOrPut(m.contactId) { mutableListOf() }.add(m)
+            }
+        }
+        runCatching {
+            val array = JSONArray(prefs.getString(PREFS_ALERT_PRESETS, "[]") ?: "[]")
+            for (i in 0 until array.length()) array.getJSONObject(i).let { o ->
+                val ids = o.getJSONArray("recipients")
+                val recipients = (0 until ids.length()).map(ids::getString).toSet()
+                val preset = AlertPreset(o.getString("id"), o.getString("name"), o.getString("message"), AlertIconType.valueOf(o.getString("icon")), AlertSoundType.valueOf(o.getString("sound")), o.getBoolean("all"), recipients, o.getLong("created"))
+                alertPresets[preset.id] = preset
+            }
+        }
+        runCatching {
+            val array = JSONArray(prefs.getString(PREFS_SENT_ALERTS, "[]") ?: "[]")
+            for (i in 0 until array.length()) array.getJSONObject(i).let { o ->
+                val raw = o.getJSONArray("recipients")
+                val recipients = (0 until raw.length()).map { index -> raw.getJSONObject(index).let { r ->
+                    val restored = AlertReceiptState.valueOf(r.getString("state"))
+                    AlertRecipientStatus(r.getString("id"), r.getString("callsign"), if (restored == AlertReceiptState.PENDING) AlertReceiptState.NOT_ACCEPTED else restored)
+                } }
+                val alert = SentAlert(o.getString("id"), o.getString("preset"), o.getString("title"), o.getLong("created"), recipients)
+                sentAlerts[alert.id] = alert
             }
         }
     }

@@ -8,6 +8,7 @@ import android.graphics.Color.BLACK
 import android.graphics.Color.WHITE
 import android.os.Build
 import android.os.Bundle
+import android.media.RingtoneManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Send
@@ -39,6 +42,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -114,7 +118,7 @@ private fun Onboarding(onContinue: (String) -> Unit) {
     }
 }
 
-private enum class Tab { NETWORK, CHAT, DEVICES }
+private enum class Tab { NETWORK, ALERTS, CHAT, DEVICES }
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
@@ -163,6 +167,41 @@ private fun MeshHome(callsign: String) {
 
     DisposableEffect(runtime) {
         onDispose { runtime.stop() }
+    }
+
+    val incomingAlert = state.incomingAlert
+    DisposableEffect(incomingAlert?.alertId) {
+        val ringtone = incomingAlert?.sound?.takeUnless { it == AlertSoundType.SILENT }?.let { sound ->
+            val type = when (sound) {
+                AlertSoundType.ALARM -> RingtoneManager.TYPE_ALARM
+                AlertSoundType.NOTIFICATION -> RingtoneManager.TYPE_NOTIFICATION
+                AlertSoundType.RINGTONE -> RingtoneManager.TYPE_RINGTONE
+                AlertSoundType.SILENT -> return@let null
+            }
+            val uri = RingtoneManager.getActualDefaultRingtoneUri(context, type) ?: RingtoneManager.getDefaultUri(type)
+            RingtoneManager.getRingtone(context, uri)
+        }
+        ringtone?.play()
+        onDispose { ringtone?.stop() }
+    }
+
+    if (incomingAlert != null) {
+        AlertDialog(
+            onDismissRequest = {},
+            icon = { AlertTypeIcon(incomingAlert.icon, Modifier.size(54.dp), Amber) },
+            title = { Text(incomingAlert.title, fontWeight = FontWeight.Black) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(incomingAlert.message, fontSize = 18.sp)
+                    Text(stringResource(R.string.alert_from, incomingAlert.senderCallsign), color = androidx.compose.ui.graphics.Color.LightGray)
+                }
+            },
+            confirmButton = {
+                Button(onClick = runtime::acceptIncomingAlert, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Text(stringResource(R.string.alert_accept))
+                }
+            },
+        )
     }
 
     if (state.pendingPairing != null) {
@@ -230,6 +269,7 @@ private fun MeshHome(callsign: String) {
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(selected = tab == Tab.NETWORK, onClick = { tab = Tab.NETWORK }, icon = { Icon(Icons.Default.Home, null) }, label = { Text(stringResource(R.string.tab_network)) })
+                NavigationBarItem(selected = tab == Tab.ALERTS, onClick = { tab = Tab.ALERTS }, icon = { AlertTypeIcon(AlertIconType.AIR_RAID) }, label = { Text(stringResource(R.string.tab_alerts)) })
                 NavigationBarItem(selected = tab == Tab.CHAT, onClick = { tab = Tab.CHAT }, icon = { Icon(Icons.Default.Email, null) }, label = { Text(stringResource(R.string.tab_chat)) })
                 NavigationBarItem(selected = tab == Tab.DEVICES, onClick = { tab = Tab.DEVICES }, icon = { Icon(Icons.Default.Person, null) }, label = { Text(stringResource(R.string.tab_nodes)) })
             }
@@ -241,6 +281,12 @@ private fun MeshHome(callsign: String) {
                     state,
                     onRequestPermissions = { radioPermissionLauncher.launch(radioPermissions) },
                     onRelayChange = runtime::setRelayEnabled,
+                )
+                Tab.ALERTS -> AlertsScreen(
+                    state = state,
+                    onAdd = runtime::addAlertPreset,
+                    onTrigger = runtime::triggerAlert,
+                    onDelete = runtime::deleteAlertPreset,
                 )
                 Tab.CHAT -> ChatScreen(
                     state = state,
@@ -348,6 +394,236 @@ private fun NetworkScreen(state: MeshUiState, onRequestPermissions: () -> Unit, 
         }
     }
 }
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun AlertsScreen(
+    state: MeshUiState,
+    onAdd: (String, String, AlertIconType, AlertSoundType, Boolean, Set<String>) -> Boolean,
+    onTrigger: (String) -> Boolean,
+    onDelete: (String) -> Unit,
+) {
+    var showCreate by remember { mutableStateOf(false) }
+    var infoPresetId by remember { mutableStateOf<String?>(null) }
+    var operationMessage by remember { mutableStateOf<String?>(null) }
+    val trusted = state.contacts.filter { it.trusted }
+    val noRecipientsMessage = stringResource(if (trusted.isEmpty()) R.string.alert_no_contacts else R.string.alert_no_recipients)
+
+    operationMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { operationMessage = null },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { operationMessage = null }) { Text(stringResource(R.string.action_close)) } },
+        )
+    }
+
+    infoPresetId?.let { presetId ->
+        val preset = state.alertPresets.firstOrNull { it.id == presetId }
+        val latest = state.sentAlerts.firstOrNull { it.presetId == presetId }
+        AlertDialog(
+            onDismissRequest = { infoPresetId = null },
+            title = { Text(preset?.name ?: stringResource(R.string.alert_status_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (latest == null) Text(stringResource(R.string.alert_not_sent_yet))
+                    latest?.recipients?.forEach { receipt ->
+                        val accepted = receipt.state == AlertReceiptState.ACCEPTED
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (accepted) "●" else "●", color = if (accepted) TacticalGreen else androidx.compose.ui.graphics.Color.Red)
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(receipt.callsign, fontWeight = FontWeight.Bold)
+                                Text(
+                                    stringResource(if (accepted) R.string.alert_status_accepted else R.string.alert_status_not_accepted),
+                                    color = if (accepted) TacticalGreen else androidx.compose.ui.graphics.Color.Red,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { infoPresetId = null }) { Text(stringResource(R.string.action_close)) } },
+        )
+    }
+
+    if (showCreate) {
+        CreateAlertDialog(
+            contacts = trusted,
+            onDismiss = { showCreate = false },
+            onSave = { name, message, icon, sound, all, ids ->
+                if (onAdd(name, message, icon, sound, all, ids)) {
+                    showCreate = false
+                }
+            },
+        )
+    }
+
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.alert_screen_title), fontSize = 22.sp, fontWeight = FontWeight.Black)
+                    Text(stringResource(R.string.alert_screen_hint), color = androidx.compose.ui.graphics.Color.LightGray)
+                }
+                FilledIconButton(onClick = { showCreate = true }, enabled = trusted.isNotEmpty(), modifier = Modifier.size(52.dp)) {
+                    Icon(Icons.Default.Add, stringResource(R.string.alert_add))
+                }
+            }
+        }
+        if (trusted.isEmpty()) item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Text(stringResource(R.string.alert_no_contacts), modifier = Modifier.padding(18.dp), color = Amber)
+            }
+        }
+        if (state.alertPresets.isEmpty() && trusted.isNotEmpty()) item {
+            Text(stringResource(R.string.alert_empty), color = androidx.compose.ui.graphics.Color.Gray)
+        }
+        items(state.alertPresets, key = { it.id }) { preset ->
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AlertTypeIcon(preset.icon, Modifier.size(44.dp), Amber)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(preset.name, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                            Text(preset.message, color = androidx.compose.ui.graphics.Color.LightGray, maxLines = 2)
+                        }
+                        IconButton(onClick = { infoPresetId = preset.id }) { Icon(Icons.Default.Info, stringResource(R.string.alert_info)) }
+                        IconButton(onClick = { onDelete(preset.id) }) { Icon(Icons.Default.Delete, stringResource(R.string.alert_delete), tint = androidx.compose.ui.graphics.Color.Gray) }
+                    }
+                    Button(
+                        onClick = {
+                            if (!onTrigger(preset.id)) operationMessage = noRecipientsMessage
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color(0xFFB3261E)),
+                    ) {
+                        AlertTypeIcon(preset.icon, Modifier.size(24.dp), androidx.compose.ui.graphics.Color.White)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.alert_send_action, preset.name), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun CreateAlertDialog(
+    contacts: List<MeshContact>,
+    onDismiss: () -> Unit,
+    onSave: (String, String, AlertIconType, AlertSoundType, Boolean, Set<String>) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var icon by remember { mutableStateOf(AlertIconType.AIR_RAID) }
+    var sound by remember { mutableStateOf(AlertSoundType.ALARM) }
+    var sendToAll by remember { mutableStateOf(true) }
+    var recipients by remember { mutableStateOf(emptySet<String>()) }
+    var iconExpanded by remember { mutableStateOf(false) }
+    var soundExpanded by remember { mutableStateOf(false) }
+    var recipientsExpanded by remember { mutableStateOf(false) }
+    val valid = name.trim().isNotEmpty() && message.trim().isNotEmpty() && (sendToAll || recipients.isNotEmpty())
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.alert_create_title)) },
+        text = {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    ExposedDropdownMenuBox(expanded = iconExpanded, onExpandedChange = { iconExpanded = it }) {
+                        OutlinedTextField(
+                            value = alertIconLabel(icon), onValueChange = {}, readOnly = true,
+                            label = { Text(stringResource(R.string.alert_icon_label)) },
+                            leadingIcon = { AlertTypeIcon(icon, Modifier.size(24.dp), Amber) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(iconExpanded) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                        )
+                        ExposedDropdownMenu(expanded = iconExpanded, onDismissRequest = { iconExpanded = false }) {
+                            AlertIconType.entries.forEach { option -> DropdownMenuItem(
+                                text = { Text(alertIconLabel(option)) },
+                                leadingIcon = { AlertTypeIcon(option, Modifier.size(24.dp), Amber) },
+                                onClick = { icon = option; iconExpanded = false },
+                            ) }
+                        }
+                    }
+                }
+                item { OutlinedTextField(name, { name = it.take(64) }, label = { Text(stringResource(R.string.alert_name_label)) }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
+                item { OutlinedTextField(message, { message = it.take(512) }, label = { Text(stringResource(R.string.alert_message_label)) }, modifier = Modifier.fillMaxWidth(), minLines = 3) }
+                item {
+                    ExposedDropdownMenuBox(expanded = recipientsExpanded, onExpandedChange = { recipientsExpanded = it }) {
+                        OutlinedTextField(
+                            value = if (sendToAll) stringResource(R.string.alert_everyone) else stringResource(R.string.alert_selected_count, recipients.size),
+                            onValueChange = {}, readOnly = true, label = { Text(stringResource(R.string.alert_recipients_label)) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(recipientsExpanded) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                        )
+                        ExposedDropdownMenu(expanded = recipientsExpanded, onDismissRequest = { recipientsExpanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.alert_everyone)) },
+                                leadingIcon = { Checkbox(sendToAll, null) },
+                                onClick = { sendToAll = !sendToAll; if (sendToAll) recipients = emptySet() },
+                            )
+                            contacts.forEach { contact -> DropdownMenuItem(
+                                text = { Text(contact.callsign) },
+                                leadingIcon = { Checkbox(sendToAll || contact.id in recipients, null) },
+                                onClick = {
+                                    if (sendToAll) { sendToAll = false; recipients = contacts.map { it.id }.toSet() - contact.id }
+                                    else recipients = if (contact.id in recipients) recipients - contact.id else recipients + contact.id
+                                },
+                            ) }
+                        }
+                    }
+                }
+                item {
+                    ExposedDropdownMenuBox(expanded = soundExpanded, onExpandedChange = { soundExpanded = it }) {
+                        OutlinedTextField(
+                            value = alertSoundLabel(sound), onValueChange = {}, readOnly = true,
+                            label = { Text(stringResource(R.string.alert_sound_label)) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(soundExpanded) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                        )
+                        ExposedDropdownMenu(expanded = soundExpanded, onDismissRequest = { soundExpanded = false }) {
+                            AlertSoundType.entries.forEach { option -> DropdownMenuItem(
+                                text = { Text(alertSoundLabel(option)) },
+                                onClick = { sound = option; soundExpanded = false },
+                            ) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = { onSave(name, message, icon, sound, sendToAll, recipients) }, enabled = valid) { Text(stringResource(R.string.alert_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.alert_cancel)) } },
+    )
+}
+
+@Composable
+private fun AlertTypeIcon(type: AlertIconType, modifier: Modifier = Modifier, tint: androidx.compose.ui.graphics.Color = LocalContentColor.current) {
+    val icon = when (type) {
+        AlertIconType.MISSILE -> R.drawable.ic_alert_missile
+        AlertIconType.DRONE -> R.drawable.ic_alert_drone
+        AlertIconType.AIR_RAID -> R.drawable.ic_alert_air_raid
+    }
+    Icon(painterResource(icon), contentDescription = alertIconLabel(type), modifier = modifier, tint = tint)
+}
+
+@Composable
+private fun alertIconLabel(type: AlertIconType): String = stringResource(when (type) {
+    AlertIconType.MISSILE -> R.string.alert_icon_missile
+    AlertIconType.DRONE -> R.string.alert_icon_drone
+    AlertIconType.AIR_RAID -> R.string.alert_icon_air_raid
+})
+
+@Composable
+private fun alertSoundLabel(type: AlertSoundType): String = stringResource(when (type) {
+    AlertSoundType.ALARM -> R.string.alert_sound_alarm
+    AlertSoundType.NOTIFICATION -> R.string.alert_sound_notification
+    AlertSoundType.RINGTONE -> R.string.alert_sound_ringtone
+    AlertSoundType.SILENT -> R.string.alert_sound_silent
+})
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)

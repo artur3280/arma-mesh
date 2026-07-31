@@ -19,6 +19,7 @@ mesh-core; не завершённый security-reviewed MVP и не product-rea
 | `CORE-E2E-001` | `FR-RELAY-01`, AC-04/05/07 (host evidence only) | executable A—R1—R2—B scenario: opaque envelope is retained, forwarded twice, origin-verified, then acknowledged by a recipient-signed receipt | `FunctionalScenarioTest`, installed smoke application |
 | `ANDROID-UI-001` | `NFR-UX-01`, UX sections 3–9 (partial) | Compose onboarding, network diagnostics, empty chat and trusted-device surfaces with 48dp actions and non-color text status | `:app:assembleDebug`, `:app:lintDebug` |
 | `ANDROID-BUILD-001` | `NFR-COMP-01` (build evidence) | Android application pins `minSdk=29`, `compileSdk/targetSdk=36`; debug APK is produced and signature-verified | `build/apk/tactical-mesh-debug.apk`, `SHA256SUMS` |
+| `ANDROID-ALERT-001` | `FR-ALERT-01…03`, `AC-09` | Ukrainian quick-alert presets, per-recipient encrypted `ALERT`, explicit `ALERT_ACK`, system-sound categories and accepted/not-accepted UI | `AlertModelsTest`, `alert-screen-evidence-0.2.0.md` |
 | `ANDROID-PERM-001` | `FR-DISC-01`, UX section 5 | Runtime permissions для Bluetooth/Wi-Fi/location по API level и отдельный camera flow | build/lint; device acceptance pending |
 | `ANDROID-PAIR-001` | `FR-PAIR-01`, AC-02 (частично) | Show QR, camera QR scanner, Nearby discovery и двухстороннее SAS-подтверждение | two-device acceptance pending |
 | `ANDROID-RADIO-001` | `FR-DISC-01`, ADR-0002 | Nearby `P2P_CLUSTER`: advertise/discover и reconnect известных peers | OD-01 evidence pending |
@@ -68,6 +69,9 @@ artifact, подписанный стандартным debug key; он не я�
 
 Последняя проверка QR/Nearby 0.1.2 и воспроизведённая причина исправления:
 [`qr-nearby-fix-2026-07-31.md`](qr-nearby-fix-2026-07-31.md).
+
+Проверка экрана быстрых тревог 0.2.0:
+[`alert-screen-evidence-0.2.0.md`](alert-screen-evidence-0.2.0.md).
 
 Фактический аудит product-ready gates:
 [`product-readiness-audit-0.1.2.md`](product-readiness-audit-0.1.2.md).

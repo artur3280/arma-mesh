@@ -78,7 +78,7 @@ Immutable часть, сформированная отправителем:
 OriginEnvelopeV1
   protocolVersion
   messageId
-  kind                  // MESSAGE | DELIVERY_RECEIPT | CONTROL
+  kind                  // MESSAGE | ALERT | DELIVERY_RECEIPT | ALERT_ACK | CONTROL
   senderDeviceId
   recipientDeviceId
   createdAt             // display/audit hint; wall clock не доверенный

@@ -1,0 +1,1 @@
+-keep class mesh.tactical.core.** { *; }

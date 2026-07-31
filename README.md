@@ -4,8 +4,11 @@
 центрального сервера, мобильной сети и доступа в интернет. Чат — первая
 пользовательская функция, а не определение продукта.
 
-> Статус: документация прототипа готова как основа для реализации. Сам продукт
-> ещё не реализован и не прошёл полевые, security- или release-проверки.
+> Статус: реализованы host-side mesh-core и собираемый Android/Compose UI
+> (onboarding, network, chat и devices). Radio/Signal/storage adapters ещё не
+> реализованы и не прошли полевые, security- или release-проверки; точная
+> матрица покрытия находится в
+> [`docs/implementation/README.md`](docs/implementation/README.md).
 
 ## Канонический источник
 
@@ -106,7 +109,7 @@ Codex-агент использует эти project-local skills при раб�
 
 ## Текущий статус
 
-`Documentation-ready / Implementation not started`.
+`Android UI + mesh-core prototype / radio and secure storage adapters pending`.
 
 До статуса product-ready необходимо закрыть все P0-gates из документа качества,
 включая hardware-испытания, криптографическую проверку, battery/thermal тесты,

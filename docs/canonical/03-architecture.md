@@ -30,12 +30,15 @@ application-layer forwarding и не получают ключи контент�
 - Compose screens и navigation;
 - ViewModels/state reducers;
 - permission/radio intents;
+- PTT microphone permission, channel selector and local audio playback surface;
 - форматирование безопасных diagnostics.
 
 ### Domain
 
 - identity/contact/message models;
 - pairing, send, receive, relay, receipt и cleanup use cases;
+- radio message, channel, receipt and traffic-class models;
+- deterministic Mesh AI scoring policy for local next-hop ranking;
 - policy interfaces: routing, retry, retention, trust, clock.
 
 Domain не зависит от Android, Room, Nearby или libsignal.
@@ -57,6 +60,9 @@ Domain не зависит от Android, Room, Nearby или libsignal.
 - `EnvelopeCodec` — canonical binary serialization и versioning;
 - `RelayEngine` — validate, deduplicate, persist, decrement, forward;
 - `RoutingPolicy` — MVP bounded flooding; заменяемый интерфейс;
+- `MeshAiPolicy` — rule-based local dispatcher поверх `RoutingPolicy`, который
+  ранжирует соседние links по connected/trust/freshness/delivery history/
+  battery/traffic priority без LLM и без глобальной topology database;
 - `ReceiptProcessor` — проверка receipt и queue cleanup;
 - `RetryScheduler` — retry/backoff с учётом lifecycle и battery;
 - `QuotaManager` — лимиты storage/peer/rate.
@@ -123,6 +129,31 @@ packages/interfaces, затем modules там, где они дают testabili
 7. После link-level send envelope остаётся durable до verified receipt/expiry.
 8. Receipt обновляет message до `DELIVERED` и инициирует cleanup.
 
+## 5A. Поток push-to-talk radio packet
+
+1. UI запрашивает `RECORD_AUDIO`, если runtime permission ещё не выдан.
+2. `RadioRecorder` стартует platform MediaRecorder на press и останавливает
+   запись на release.
+3. Domain валидирует channel, trusted recipients и bounded audio payload size.
+4. Для каждого recipient создаётся encrypted `RADIO` payload с `channel`,
+   `durationMs`, `audio` и `sentRadioId`.
+5. `MeshAiPolicy` назначает traffic class: `COMMAND_VOICE` для `COMMAND`,
+   `VOICE` для остальных radio channels.
+6. Runtime выбирает recipients по radio-channel policy: `GLOBAL`/`COMMAND` —
+   все trusted, `TEAM`/`DRONE`/`MEDIC` — contacts с совпадающим последним
+   известным listening channel, `PRIVATE` — один выбранный trusted contact.
+7. Runtime пытается отправить через лучший текущий trusted link; если direct
+   path недоступен, используется bounded flooding fallback ADR-0004.
+8. Получатель принимает channel packet только если он адресован локальному
+   `DeviceID` и channel разрешён текущим listening state: совпадающий
+   `TEAM`/`DRONE`/`MEDIC`, либо служебные `GLOBAL`/`COMMAND`/`PRIVATE`.
+9. Получатель сохраняет входящий radio message, воспроизводит его только по
+   локальному действию пользователя и отправляет encrypted `RADIO_ACK`.
+10. Отправитель обновляет per-recipient status; `Delivered` требует receipt.
+
+Radio packet не является streaming session. Нельзя делать latency/SLA claims до
+physical-device benchmark.
+
 ## 6. Поток входящего envelope
 
 1. Transport отдаёт bytes и link context.
@@ -134,6 +165,22 @@ packages/interfaces, затем modules там, где они дают testabili
 6. После успешной decrypt/auth message сохраняется один раз и создаётся E2E
    delivery receipt.
 7. Если recipient другой — envelope пересылается по bounded flooding policy.
+
+## 6A. Поток mutual disconnect
+
+1. UI создаёт `DisconnectTrustedContact` после подтверждения оператора.
+2. Runtime сохраняет pending tombstone с последним shared contact key и
+   удаляет contact из видимых trusted contacts.
+3. Runtime отправляет encrypted `CONTACT_REVOKE` control frame напрямую или
+   через bounded flooding, если есть local mesh path.
+4. Получатель принимает revoke только после decrypt/auth существующим contact
+   key отправителя.
+5. Получатель отправляет encrypted `CONTACT_REVOKE_ACK`, удаляет contact/session
+   локально и разрывает active Nearby endpoint.
+6. Инициатор после verified ACK удаляет pending tombstone.
+
+Relay не расшифровывает revoke payload. Pending tombstone не является trusted
+contact и не должен отображаться как доступный адресат.
 
 ## 7. Конкурентность и транзакционность
 
@@ -181,3 +228,9 @@ identifier; ciphertext и полный network graph не логируются.
 `RoutingPolicy` и `MeshTransport` являются точками расширения для link-quality
 score, multipath, failover между adapters и более эффективного routing. Это не
 меняет E2E encryption, envelope identity, durable queue и trust boundaries.
+
+Rule-based Mesh AI является первым конкретным adapter этого расширения. Он не
+требует обучения модели: сначала выбирается direct route, затем shortest
+next-hop по известному topology tree, затем deterministic ranked fallback
+next-hop по локальным метрикам. Полноценный multi-hop shortest path требует
+безопасного topology exchange; полевые веса фиксируются только после `OD-04`.

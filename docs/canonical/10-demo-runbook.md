@@ -38,6 +38,9 @@ sheet. Личные устройства/данные не используют�
 3. Сопрячь A↔B по Show/Scan QR и mutual SAS.
 4. Проверить tampered/expired QR отдельным negative case: trust не создаётся.
 5. Убедиться, что rename контакта не меняет DeviceID/fingerprint/session.
+6. На отдельной паре проверить `ВІДКЛЮЧИТИ ВУЗОЛ`: A отключает B, B при
+   следующем local mesh contact получает encrypted revoke, удаляет A и отправляет
+   ACK; A очищает pending disconnect.
 
 Expected: AC-01/AC-02; private keys/QR bytes отсутствуют в logs/export.
 
@@ -49,6 +52,26 @@ Expected: AC-01/AC-02; private keys/QR bytes отсутствуют в logs/expo
 4. Проверить sanitized transport/log evidence на отсутствие marker plaintext.
 
 Expected: AC-03. Записать latency как measurement, не как SLA.
+
+## 5A. Radio baseline
+
+1. A и B остаются trusted contacts с active local route.
+2. На A и B открыть вкладку `Рація`, выбрать `TEAM`, выдать `RECORD_AUDIO`,
+   если prompt ещё не пройден.
+3. Дождаться encrypted profile update или переподключить trusted link; на A
+   проверить, что B отображается в карточке `Хто слухає канал`.
+4. Удержать `УТРИМУЙ І ГОВОРИ`, произнести короткий несекретный marker,
+   отпустить кнопку.
+5. На B проверить появление voice packet с каналом, отправителем и временем.
+6. Воспроизвести packet локально на B.
+7. На A проверить receipt B как `Delivered`.
+8. Повторить `COMMAND` channel и убедиться, что evidence фиксирует повышенный
+   traffic class.
+9. Повторить `PRIVATE`, выбрав B как единственного адресата.
+
+Expected: AC-11. Эмулятор/один телефон не закрывает этот пункт; нужен минимум
+двухустройственный evidence. Latency и качество записи фиксируются как
+measurement, не как SLA.
 
 ## 6. Multi-hop topology
 
@@ -93,6 +116,7 @@ Expected: AC-06. Изменять production strictness ради теста за
 ## 9. Permission/background failures
 
 - revoke Nearby/Bluetooth/Wi-Fi permission;
+- revoke microphone permission before entering radio mode;
 - выключить каждый radio;
 - включить battery saver/Doze;
 - убить и перезапустить каждый процесс;

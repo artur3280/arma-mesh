@@ -14,6 +14,10 @@ battery, process death и no-internet acceptance выполняются на ф�
 - envelope validation, remaining hops, retry/backoff, expiry;
 - dedup/collision/idempotency;
 - trust transitions и block/delete/reset;
+- mutual disconnect: local purge, encrypted revoke, verified ACK and pending
+  tombstone retention;
+- local chat deletion: empty/non-empty eligibility, conversation removal without
+  trusted-contact/session removal;
 - quota/eviction priority;
 - typed failure mapping.
 
@@ -37,8 +41,15 @@ battery, process death и no-internet acceptance выполняются на ф�
 
 - first run, callsign, pairing, identity mismatch;
 - all message/network/permission states;
+- local delete-chat confirmation, empty-chat disabled state and retained trusted
+  contact after deletion;
 - alert preset validation, recipient selection, system-sound categories,
   blocking receive UI and accepted/not-accepted states;
+- tactical radio channel selector, microphone permission flow, PTT states,
+  empty-recipient failure and per-recipient voice receipt states;
+- radio successful-send retention: outgoing audio bytes are purged after all
+  recipients ACK while incoming playback remains available;
+- inline callsign editing, IME save on Done/focus loss and no identity reset;
 - large font, TalkBack semantics, 48dp targets, contrast;
 - destructive confirmations и no-color status.
 
@@ -47,6 +58,9 @@ battery, process death и no-internet acceptance выполняются на ф�
 - минимум 4 устройства и не менее 2 OEM families;
 - API 29 и зафиксированный target-era Android; промежуточная современная версия;
 - direct, A–R1–R2–B, cycle, recipient absent/rejoin;
+- radio packet delivery on `GLOBAL`, `COMMAND` and `PRIVATE` channels with
+  microphone permission granted/denied paths;
+- callsign profile update between connected trusted devices;
 - airplane mode + radios on, без SIM/hotspot/internet route;
 - radio off/on, permission revoke, process kill, reboot, Doze/battery saver;
 - corrupted/malformed/spam traffic в авторизованном lab setup.
@@ -57,12 +71,16 @@ battery, process death и no-internet acceptance выполняются на ф�
 |---|---|
 | `FR-ID-01`, `FR-ID-02` | AC-01; identity persistence + callsign rename unit/integration |
 | `FR-PAIR-01` | AC-02; QR tamper/replay/SAS/partial-trust tests |
-| `FR-PAIR-02` | Devices UI + rename/delete/block state and persistence tests |
+| `FR-PAIR-02`, `FR-DISCONNECT-01…03` | Devices UI + rename/delete/block/disconnect state, encrypted revoke/ACK and persistence tests |
 | `FR-DISC-01` | SP-01; simultaneous advertise/discover physical-device evidence |
 | `FR-MSG-01` | AC-03; session test vectors + direct physical-device E2E |
+| `FR-MSG-02` | AC-07A; local deletion model/unit test + emulator UI confirmation smoke |
 | `FR-ALERT-01…03` | AC-09; preset persistence + two-device alert/explicit acknowledgement E2E |
 | `FR-STEALTH-01…04` | AC-10; policy unit tests, emulator UI smoke, physical radio/battery evidence before product-ready |
-| `FR-RELAY-01` | AC-04; adjacency-backed A–R1–R2–B run |
+| `FR-RADIO-01…04` | AC-11; radio models unit tests including successful-send audio purge, emulator UI/microphone-permission/channel-presence smoke, two-device audio packet/ACK E2E pending |
+| `FR-MESHAI-01` | AC-12; deterministic scoring/priority unit tests, physical route-quality evidence pending |
+| `FR-CALLSIGN-03` | AC-13; inline UI smoke + encrypted profile update two-device evidence pending |
+| `FR-RELAY-01` | AC-04; adjacency-backed A–R1—R2—B run |
 | `FR-RELAY-02` | AC-05, AC-06, AC-07; restart/cycle/expiry/cleanup tests |
 | `FR-ACK-01` | AC-07; forged/late/duplicate receipt tests |
 | `FR-OFF-01`, `FR-SRV-01` | AC-08; network isolation evidence + build/runtime endpoint scan |

@@ -37,14 +37,27 @@ Android-устройств в условиях отсутствия или на�
   `DeviceID`, session identity и необходимые prekeys.
 - `FR-ID-02`: пользователь задаёт позывной; его изменение не меняет `DeviceID`
   и криптографическую личность.
+- `FR-CALLSIGN-03`: пользователь может изменить позывной inline нажатием на
+  имя в верхней панели; после потери фокуса значение сохраняется локально и при
+  наличии защищённого соединения отправляется trusted peers как profile update.
 - `FR-PAIR-01`: Show QR / Scan QR запускают взаимное сопряжение с проверкой
   подписанного prekey bundle и явным подтверждением обеих сторон.
 - `FR-PAIR-02`: trusted contact можно локально переименовать, удалить и
   заблокировать.
+- `FR-DISCONNECT-01`: оператор может отключить trusted contact; локально contact
+  удаляется сразу, а encrypted disconnect request сохраняется до доставки.
+- `FR-DISCONNECT-02`: получатель mutual disconnect удаляет contact у себя только
+  после успешной расшифровки control frame ключом существующего trust.
+- `FR-DISCONNECT-03`: инициатор очищает pending disconnect только после
+  encrypted acknowledgement получателя.
 - `FR-DISC-01`: устройство одновременно advertising и discovery, если это
   поддерживается выбранной стратегией и выданы разрешения.
 - `FR-MSG-01`: trusted contact может отправить и получить короткое текстовое
   сообщение с end-to-end шифрованием.
+- `FR-MSG-02`: оператор может удалить локальную историю чата с trusted contact
+  после подтверждения. Операция удаляет только plaintext-историю и локальные
+  pending delivery markers на этом устройстве; trust relationship, session keys,
+  contact metadata и remote copy у другого устройства не удаляются.
 - `FR-ALERT-01`: оператор может создать локальный пресет тревоги с типом,
   названием, текстом, системной категорией звука и набором trusted contacts.
 - `FR-ALERT-02`: отправитель передаёт отдельный зашифрованный alert payload
@@ -62,6 +75,25 @@ Android-устройств в условиях отсутствия или на�
   ручного окна связи или отправки quick alert.
 - `FR-STEALTH-04`: quick alert из `PASSIVE` открывает короткое окно связи для
   доставки trusted recipients и затем возвращается к passive policy.
+- `FR-RADIO-01`: приложение имеет отдельный режим `Рація` с каналами `GLOBAL`,
+  `TEAM`, `DRONE`, `MEDIC`, `COMMAND` и `PRIVATE`; каждый узел имеет видимый
+  текущий listening channel и рассылает его trusted peers в encrypted profile
+  update.
+- `FR-RADIO-02`: оператор удерживает `PRESS TO TALK`, голос записывается
+  локально системным encoder path и отправляется выбранным trusted contacts как
+  зашифрованный mesh payload.
+- `FR-RADIO-03`: отправитель видит per-recipient status для voice packet; статус
+  `Delivered` появляется только после encrypted `RADIO_ACK`, после чего
+  локальные audio bytes исходящей записи удаляются с устройства отправителя.
+- `FR-RADIO-04`: отправка в `TEAM`, `DRONE` и `MEDIC` адресует только trusted
+  contacts, чей последний известный listening channel совпадает; `GLOBAL` и
+  `COMMAND` адресуют всех trusted contacts, а `PRIVATE` требует выбора одного
+  trusted contact и не меняет listening channel отправителя.
+- `FR-MESHAI-01`: runtime содержит rule-based Mesh AI routing policy без LLM:
+  для chat, alert, radio voice и control payloads выбирает direct shortest path,
+  известный shortest next-hop по topology tree или один ranked fallback next-hop
+  по trusted/connected/freshness/delivery-history/priority metrics. Это
+  внутренний network optimizer, не отдельный блок radio UI.
 - `FR-RELAY-01`: envelope может пройти минимум через два приложения-реле.
 - `FR-RELAY-02`: реле выполняет дедупликацию, decrement hop limit, store,
   retry, forward и удаление по receipt/expiry.
@@ -74,10 +106,11 @@ Android-устройств в условиях отсутствия или на�
 
 ### Не входит в MVP
 
-- группы, голос, видео, live-location и произвольные broadcast-команды вне
-  ограниченного сценария `FR-ALERT-01…03`;
+- continuous low-latency live audio stream, видео, live-location и
+  произвольные broadcast-команды вне ограниченных сценариев `FR-ALERT-01…03` и
+  `FR-RADIO-01…03`;
 - гарантированная доставка и жёсткие real-time SLA;
-- автоматический выбор «лучшего» пути по метрикам качества;
+- полноценный global quality-aware source routing, multipath и LLM-routing;
 - multipath, source routing и глобальная таблица топологии;
 - iOS, desktop и межплатформенная совместимость;
 - remote key recovery, аккаунты и синхронизация нескольких устройств;
@@ -153,6 +186,37 @@ mesh активным с защищённым экраном, `TRUSTED_ONLY` б�
 proposals, `PASSIVE` останавливает discovery/advertising/relay до ручного окна
 связи или quick alert wake.
 
+### AC-11. Push-to-talk radio
+
+Given A и B являются trusted contacts, имеют активный локальный маршрут и оба
+выбрали listening channel `TEAM`, when A удерживает `PRESS TO TALK`, говорит
+короткую фразу и отпускает кнопку, then приложение запрашивает/использует
+`RECORD_AUDIO`, кодирует audio локально, отправляет encrypted `RADIO` payload
+только узлам на `TEAM`, B получает входящий voice packet, может воспроизвести
+его локально, а A получает `RADIO_ACK` и показывает B как `Delivered`. Given A
+выбирает `PRIVATE`, then UI требует конкретный trusted contact и отправляет
+voice packet только ему.
+
+После successful delivery исходящий voice packet у отправителя теряет локальные
+audio bytes и остаётся только как metadata/status запись; получатель сохраняет
+входящую запись для воспроизведения.
+
+### AC-12. Rule-based Mesh AI routing policy
+
+Given несколько соседних links и известная локальная topology tree, when
+отправляется alert, command voice, voice, text или control frame, then runtime
+сначала выбирает direct route, затем shortest next-hop по topology tree, затем
+один deterministic ranked fallback next-hop без LLM/облака и без широкого
+прохода по всем connected endpoints. Если topology exchange не даёт маршрута,
+статус остаётся retry/store-and-forward, а не ложный `Delivered`.
+
+### AC-13. Editable callsign profile update
+
+Given устройство уже имеет локальную identity и trusted connected peer, when
+оператор нажимает callsign в верхней панели, редактирует значение и убирает
+фокус, then локальный callsign сохраняется без изменения `DeviceID`; connected
+trusted peer получает encrypted profile update и обновляет отображаемое имя.
+
 ### AC-06. Loop control
 
 Given циклическая топология, when один envelope циркулирует, then каждый узел
@@ -164,6 +228,13 @@ Given циклическая топология, when один envelope цирк
 Given B принял и проверил сообщение, when зашифрованный receipt распространяется
 по mesh, then A показывает `Delivered`, а relay-копии с соответствующим
 `deliveryToken` удаляются. Узлы, не получившие receipt, удаляют копии по expiry.
+
+### AC-07A. Local chat deletion
+
+Given у trusted contact есть локальная история чата, when оператор подтверждает
+`ВИДАЛИТИ ЧАТ`, then приложение удаляет локальные сообщения этого диалога,
+сбрасывает локальные pending ACK для них, оставляет contact trusted и не
+отправляет remote wipe/control command другому устройству.
 
 ### AC-08. No internet
 

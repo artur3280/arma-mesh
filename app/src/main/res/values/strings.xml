@@ -10,6 +10,7 @@
 
     <string name="tab_network">Мережа</string>
     <string name="tab_alerts">Тривоги</string>
+    <string name="tab_radio">Рація</string>
     <string name="tab_chat">Чат</string>
     <string name="tab_nodes">Вузли</string>
     <string name="top_node_label">ВУЗОЛ • ЛОКАЛЬНО</string>
@@ -40,6 +41,9 @@
     <string name="chat_status_delivered">Доставлено</string>
     <string name="chat_status_failed">Помилка</string>
     <string name="chat_empty_conversation">Немає повідомлень</string>
+    <string name="chat_delete_action">ВИДАЛИТИ ЧАТ</string>
+    <string name="chat_delete_title">Видалити чат?</string>
+    <string name="chat_delete_confirm">Історію чату з %1$s буде видалено лише на цьому пристрої. Довірений контакт і ключі не видаляються.</string>
     <string name="pairing_title">Запит на довіру</string>
     <string name="pairing_desc">Перевірте дані для взаємного підтвердження:</string>
     <string name="pairing_peer">Контакт: %1$s</string>
@@ -57,6 +61,9 @@
     <string name="contact_untrusted">Не довірений</string>
     <string name="contact_link_available">Локальний канал Nearby доступний</string>
     <string name="contact_link_waiting">Очікування локального каналу</string>
+    <string name="contact_disconnect_action">ВІДКЛЮЧИТИ ВУЗОЛ</string>
+    <string name="contact_disconnect_title">Відключити вузол?</string>
+    <string name="contact_disconnect_confirm">Контакт %1$s буде видалено локально. Якщо вузол стане доступним, застосунок надішле зашифрований запит і він видалить цей контакт у себе також.</string>
     <string name="action_scan">Сканувати</string>
     <string name="action_apply">Застосувати</string>
     <string name="action_close">Закрити</string>
@@ -97,6 +104,38 @@
     <string name="stealth_window_active">ВІКНО ЗВ’ЯЗКУ АКТИВНЕ</string>
     <string name="stealth_limit_note">Стелс зменшує видимість застосунку та радіоактивність, але не гарантує невидимість в ефірі або захист від радіопеленгації.</string>
     <string name="stealth_pairing_blocked">Нові QR-пари заблоковані поточним режимом стелс.</string>
+
+    <string name="radio_title">TACTICAL RADIO</string>
+    <string name="radio_live">● LIVE</string>
+    <string name="radio_ready">Готово до передачі</string>
+    <string name="radio_current_channel">Мій канал: %1$s</string>
+    <string name="radio_listening_title">Хто слухає канал</string>
+    <string name="radio_listening_hint">Цей вузол приймає канал %1$s. GLOBAL, COMMAND і PRIVATE доставляються як службові винятки.</string>
+    <string name="radio_recipients_on_channel">Одержувачі: %1$s</string>
+    <string name="radio_no_channel_nodes">немає вузлів на цьому каналі</string>
+    <string name="radio_contact_channel">Рація: %1$s</string>
+    <string name="radio_press_to_talk">УТРИМУЙ І ГОВОРИ</string>
+    <string name="radio_release_to_send">ВІДПУСТИ ДЛЯ НАДСИЛАННЯ</string>
+    <string name="radio_grant_microphone">НАДАТИ ДОСТУП ДО МІКРОФОНА</string>
+    <string name="radio_permission_denied">Дозвіл мікрофона не надано. Рація недоступна.</string>
+    <string name="radio_record_failed">Не вдалося почати запис голосу.</string>
+    <string name="radio_send_failed">Не вдалося надіслати голосовий пакет.</string>
+    <string name="radio_no_recipients">Для каналу немає доступних одержувачів.</string>
+    <string name="radio_channel_label">Канал</string>
+    <string name="radio_private_label">Приватний адресат</string>
+    <string name="radio_private_select">Виберіть вузол</string>
+    <string name="radio_empty">Голосових пакетів ще немає.</string>
+    <string name="radio_play">Відтворити</string>
+    <string name="radio_audio_purged_after_delivery">Запис видалено після доставки</string>
+    <string name="radio_channel_global">GLOBAL</string>
+    <string name="radio_channel_team">TEAM</string>
+    <string name="radio_channel_drone">DRONE</string>
+    <string name="radio_channel_medic">MEDIC</string>
+    <string name="radio_channel_command">COMMAND</string>
+    <string name="radio_channel_private">PRIVATE</string>
+    <string name="radio_receipt_pending">очікує</string>
+    <string name="radio_receipt_delivered">доставлено</string>
+    <string name="radio_receipt_failed">не доставлено</string>
 
     <string name="chat_empty_title">Немає довірених контактів</string>
     <string name="chat_empty_hint">Виконайте взаємне QR-з’єднання, щоб розпочати захищений чат.</string>

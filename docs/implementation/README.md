@@ -21,6 +21,11 @@ mesh-core; не завершённый security-reviewed MVP и не product-rea
 | `ANDROID-BUILD-001` | `NFR-COMP-01` (build evidence) | Android application pins `minSdk=29`, `compileSdk/targetSdk=36`; debug APK is produced and signature-verified | `build/apk/tactical-mesh-debug.apk`, `SHA256SUMS` |
 | `ANDROID-ALERT-001` | `FR-ALERT-01…03`, `AC-09` | Ukrainian quick-alert presets, per-recipient encrypted `ALERT`, explicit `ALERT_ACK`, system-sound categories and accepted/not-accepted UI | `AlertModelsTest`, `alert-screen-evidence-0.2.0.md` |
 | `ANDROID-STEALTH-001` | `FR-STEALTH-01…04`, `AC-10` | Operator stealth profiles: quiet UI hardening, trusted-only pairing gate, passive radio/relay stop and quick-alert wake window | `StealthModelsTest`, `stealth-mode-evidence-0.2.2.md` |
+| `ANDROID-RADIO-VOICE-001` | `FR-RADIO-01…04`, `AC-11` | Dedicated Ukrainian `Рація` tab, visible listening channel, channel-aware recipient selection, microphone permission, press-to-talk OPUS/OGG packet capture, encrypted `RADIO` send, `RADIO_ACK` receipts and outgoing audio purge after successful delivery | `RadioModelsTest`, `radio-mesh-ai-evidence-0.3.0.md`, `radio-channel-presence-evidence-0.3.1.md`, `radio-send-retention-evidence-0.3.4.md` |
+| `ANDROID-MESHAI-001` | `FR-MESHAI-01`, `AC-12` | Internal shortest-first/ranked next-hop routing policy shared by chat, alerts, radio voice and control frames; no LLM/cloud dependency and no radio UI block | `MeshAiModelsTest`, `radio-mesh-ai-evidence-0.3.0.md`, `internal-routing-evidence-0.3.5.md` |
+| `ANDROID-CALLSIGN-001` | `FR-CALLSIGN-03`, `AC-13` | Inline top-bar callsign editing, IME Done/focus-loss save, local persistence and encrypted trusted-peer profile update path | `radio-mesh-ai-evidence-0.3.0.md`, `callsign-edit-save-evidence-0.3.6.md` |
+| `ANDROID-DISCONNECT-001` | `FR-DISCONNECT-01…03`, ADR-0008 | Devices UI destructive disconnect, local purge, pending encrypted `CONTACT_REVOKE` and encrypted `CONTACT_REVOKE_ACK` cleanup | `ContactDisconnectModelsTest`, `radio-playback-disconnect-evidence-0.3.2.md` |
+| `ANDROID-CHAT-DELETE-001` | `FR-MSG-02`, `AC-07A` | Ukrainian destructive delete-chat action in chat list/conversation, local conversation purge, contact/session retention and pending ACK cleanup | `ChatModelsTest`, `chat-deletion-evidence-0.3.3.md` |
 | `ANDROID-PERM-001` | `FR-DISC-01`, UX section 5 | Runtime permissions для Bluetooth/Wi-Fi/location по API level и отдельный camera flow | build/lint; device acceptance pending |
 | `ANDROID-PAIR-001` | `FR-PAIR-01`, AC-02 (частично) | Show QR, camera QR scanner, Nearby discovery и двухстороннее SAS-подтверждение | two-device acceptance pending |
 | `ANDROID-RADIO-001` | `FR-DISC-01`, ADR-0002 | Nearby `P2P_CLUSTER`: advertise/discover и reconnect известных peers | OD-01 evidence pending |
@@ -76,6 +81,27 @@ artifact, подписанный стандартным debug key; он не я�
 
 Проверка режима стелс 0.2.2:
 [`stealth-mode-evidence-0.2.2.md`](stealth-mode-evidence-0.2.2.md).
+
+Проверка радио, rule-based Mesh AI и inline callsign 0.3.0:
+[`radio-mesh-ai-evidence-0.3.0.md`](radio-mesh-ai-evidence-0.3.0.md).
+
+Проверка видимого listening channel и выбора узла 0.3.1:
+[`radio-channel-presence-evidence-0.3.1.md`](radio-channel-presence-evidence-0.3.1.md).
+
+Проверка воспроизведения radio packet и mutual disconnect 0.3.2:
+[`radio-playback-disconnect-evidence-0.3.2.md`](radio-playback-disconnect-evidence-0.3.2.md).
+
+Проверка локального удаления чатов 0.3.3:
+[`chat-deletion-evidence-0.3.3.md`](chat-deletion-evidence-0.3.3.md).
+
+Проверка очистки outgoing radio audio после successful delivery 0.3.4:
+[`radio-send-retention-evidence-0.3.4.md`](radio-send-retention-evidence-0.3.4.md).
+
+Проверка внутреннего shortest-first routing и удаления Mesh AI-блока из рации 0.3.5:
+[`internal-routing-evidence-0.3.5.md`](internal-routing-evidence-0.3.5.md).
+
+Проверка сохранения inline callsign по IME Done и tap-outside focus loss 0.3.6:
+[`callsign-edit-save-evidence-0.3.6.md`](callsign-edit-save-evidence-0.3.6.md).
 
 Фактический аудит product-ready gates:
 [`product-readiness-audit-0.1.2.md`](product-readiness-audit-0.1.2.md).

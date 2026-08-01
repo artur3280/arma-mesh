@@ -17,6 +17,7 @@
 | OD-10 | P1 | Raw BLE, Wi-Fi LAN, Wi-Fi Direct adapter priority | Nearby gap report and value/cost benchmark | post-MVP transport roadmap |
 | OD-11 | P1 | Screenshot blocking scope | threat/operational/accessibility review | release hardening |
 | OD-12 | P2 | Attachments format and limits | separate ADR, chunk/resume/quota/battery prototype | attachments milestone |
+| OD-13 | P1 | Production radio latency, max duration and foreground-service model | two-device/OEM audio latency and battery report | radio release hardening |
 
 ## Стендовый adapter 2026-07-31
 
@@ -38,7 +39,9 @@ application-layer пересылку ciphertext по Nearby links согласн
 - MVP routing — application-layer bounded flooding с store-and-forward.
 - Relay не получает plaintext/session keys.
 - UI `Delivered` требует end-to-end receipt.
-- Полноценный quality-aware/multipath routing — post-MVP.
+- Rule-based Mesh AI для внутреннего shortest-first/ranked next-hop routing
+  принят ADR-0007; безопасный topology exchange для полноценного global
+  shortest-path/multipath routing остаётся post-MVP.
 - Minimum SDK 29; target SDK pin выполняется на implementation kickoff.
 
 ## Процесс закрытия

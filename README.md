@@ -7,8 +7,12 @@
 > Статус: реализованы host-side mesh-core и Android working prototype:
 > украинский Compose UI, runtime permissions, camera QR pairing, Nearby
 > Connections `P2P_CLUSTER`, зашифрованный direct/relay chat и локальное
-> Keystore-backed хранилище, быстрые тревоги и операторский режим стелс.
-> Signal/SQLCipher adapters и полевые,
+> Keystore-backed хранилище, быстрые тревоги, операторский режим стелс,
+> packetized push-to-talk radio with visible listening channels, retained audio
+> playback for incoming packets, outgoing radio audio purge after successful
+> delivery, mutual trusted-node disconnect, local delete-chat flow, internal
+> rule-based Mesh AI routing policy и inline редактирование позывного.
+> Signal/SQLCipher adapters, radio latency/quality gates и полевые,
 > security/release-проверки ещё не завершены; точная
 > матрица покрытия находится в
 > [`docs/implementation/README.md`](docs/implementation/README.md).
@@ -36,6 +40,8 @@
 - end-to-end защищённый обмен текстовыми сообщениями;
 - доставку через минимум два промежуточных узла;
 - store-and-forward при временном отсутствии получателя;
+- короткий push-to-talk voice packet между trusted devices как отдельный
+  стендовый payload;
 - работу при физически отключённом интернете;
 - отсутствие центрального сервера в data plane и control plane.
 
@@ -54,7 +60,9 @@ BLE/Wi-Fi Direct адаптеры не входят в обязательный 
 - Маршрут заранее не задаётся.
 - MVP использует ограниченное flooding-forwarding с дедупликацией, hop limit,
   сроком хранения и end-to-end подтверждением доставки.
-- Полноценный quality-aware mesh routing остаётся следующим этапом.
+- Rule-based Mesh AI — внутренний routing policy без LLM: direct shortest,
+  known topology next-hop, затем ranked fallback. Полноценный secure topology
+  exchange/global multipath остаётся следующим этапом.
 
 ## Технологический baseline
 
@@ -114,7 +122,7 @@ Codex-агент использует эти project-local skills при раб�
 
 `Android + mesh-core working prototype / physical-device and security gates pending`.
 
-Последний стендовый APK: `build/apk/tactical-mesh-debug-0.2.2.apk`.
+Последний стендовый APK: `build/apk/tactical-mesh-debug-0.3.6.apk`.
 Результаты QR/Nearby проверки и product-readiness audit находятся в
 `docs/implementation/`.
 

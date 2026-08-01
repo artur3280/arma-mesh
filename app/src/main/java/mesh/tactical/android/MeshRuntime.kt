@@ -50,6 +50,9 @@ private const val PREFS_DISCOVERY_TOKEN = "discovery_token"
 private const val PREFS_CONTACTS = "contacts_v2"
 private const val PREFS_MESSAGES = "messages_v2"
 private const val PREFS_CONTACT_KEYS = "contact_keys_v2"
+private const val PREFS_PENDING_DISCONNECTS = "pending_disconnects_v1"
+private const val PREFS_RADIO_MESSAGES = "radio_messages_v1"
+private const val PREFS_RADIO_CHANNEL = "radio_channel_v1"
 private const val PREFS_ALERT_PRESETS = "alert_presets_v1"
 private const val PREFS_SENT_ALERTS = "sent_alerts_v1"
 private const val PREFS_STEALTH_MODE = "stealth_mode_v1"
@@ -57,7 +60,8 @@ private const val PREFS_RELAY_ENABLED = "relay_enabled_v1"
 private const val PREFS_PAIR_KEY = "pair_key"
 private const val SERVICE_ID = "mesh.tactical.android.nearby.v1"
 private const val PROTOCOL_VERSION = "tm-nearby-v1"
-private const val MAX_MESSAGE_BYTES = 4096
+private const val MAX_MESSAGE_BYTES = 160_000
+private const val MAX_RADIO_AUDIO_BYTES = 80_000
 private const val DELIVERY_TIMEOUT_MS = 12_000L
 private const val QR_VALIDITY_MS = 120_000L
 
@@ -69,7 +73,17 @@ data class MeshContact(
     val trusted: Boolean,
     val createdAtEpochMs: Long,
     val lastSeenEpochMs: Long? = null,
+    val radioChannel: RadioChannel = RadioChannel.GLOBAL,
     val errorHint: String? = null,
+)
+
+data class PendingContactDisconnect(
+    val contactId: String,
+    val callsign: String,
+    val address: String,
+    val sas: String,
+    val keyBase64: String,
+    val createdAtEpochMs: Long,
 )
 
 data class PendingPairingProposal(
@@ -98,6 +112,8 @@ data class MeshUiState(
     val endpoint: String,
     val contacts: List<MeshContact> = emptyList(),
     val conversations: Map<String, List<ChatMessage>> = emptyMap(),
+    val radioMessages: List<RadioMessage> = emptyList(),
+    val radioChannel: RadioChannel = RadioChannel.GLOBAL,
     val alertPresets: List<AlertPreset> = emptyList(),
     val sentAlerts: List<SentAlert> = emptyList(),
     val incomingAlert: IncomingAlert? = null,
@@ -109,6 +125,8 @@ data class MeshUiState(
     val knownDiscoveredPeers: Int = 0,
     val relayEnabled: Boolean = true,
     val relayedFrames: Int = 0,
+    val meshAiSummary: String = "Mesh AI: очікує локальних лінків",
+    val meshAiQueueSummary: String = "Черга: control > alerts > command voice > voice > text",
     val stealthMode: StealthMode = StealthMode.OFF,
     val stealthWakeActive: Boolean = false,
     val stealthStatus: String = "Стелс вимкнено",
@@ -125,7 +143,7 @@ private fun shortSas(a: String, b: String): String {
         .joinToString(":") { "%02X".format(Locale.US, it) }
 }
 
-class MeshRuntime(context: Context, private val callsign: String) {
+class MeshRuntime(context: Context, callsign: String) {
     private val appContext = context.applicationContext
     private val prefs: SharedPreferences = EncryptedSharedPreferences.create(
         appContext,
@@ -148,6 +166,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
     }
     private val contacts = ConcurrentHashMap<String, MeshContact>()
     private val conversations = ConcurrentHashMap<String, MutableList<ChatMessage>>()
+    private val radioMessages = ConcurrentHashMap<String, RadioMessage>()
     private val endpointToDevice = ConcurrentHashMap<String, String>()
     private val deviceToEndpoint = ConcurrentHashMap<String, String>()
     private val connectedEndpoints = ConcurrentHashMap.newKeySet<String>()
@@ -156,12 +175,20 @@ class MeshRuntime(context: Context, private val callsign: String) {
     private val discovered = ConcurrentHashMap<String, String>()
     private val pendingAcks = ConcurrentHashMap<String, String>()
     private val pendingAlertAcks = ConcurrentHashMap<String, Pair<String, String>>()
+    private val pendingRadioAcks = ConcurrentHashMap<String, Pair<String, String>>()
     private val alertPresets = ConcurrentHashMap<String, AlertPreset>()
     private val sentAlerts = ConcurrentHashMap<String, SentAlert>()
     private val pendingConnectionEndpoints = ConcurrentHashMap.newKeySet<String>()
     private val seenFrames = ConcurrentHashMap.newKeySet<String>()
     private val contactKeys = ConcurrentHashMap<String, String>()
+    private val pendingDisconnects = ConcurrentHashMap<String, PendingContactDisconnect>()
     private val pendingKeys = ConcurrentHashMap<String, String>()
+    private val deliverySuccess = ConcurrentHashMap<String, Int>()
+    private val deliveryFailure = ConcurrentHashMap<String, Int>()
+    @Volatile private var currentCallsign = callsign
+    @Volatile private var currentRadioChannel = runCatching {
+        RadioChannel.valueOf(prefs.getString(PREFS_RADIO_CHANNEL, RadioChannel.GLOBAL.name) ?: RadioChannel.GLOBAL.name)
+    }.getOrDefault(RadioChannel.GLOBAL).takeIf(::isListeningRadioChannel) ?: RadioChannel.GLOBAL
     @Volatile private var permissionsGranted = false
     @Volatile private var operatorRelayEnabled = prefs.getBoolean(PREFS_RELAY_ENABLED, true)
     @Volatile private var stealthMode = runCatching {
@@ -173,7 +200,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
     @Volatile private var discoveryActive = false
 
     private val _state = MutableStateFlow(
-        MeshUiState(callsign, deviceId, "Nearby • $discoveryToken", contacts = emptyList())
+        MeshUiState(currentCallsign, deviceId, "Nearby • $discoveryToken", contacts = emptyList(), radioChannel = currentRadioChannel)
     )
     val state: StateFlow<MeshUiState> = _state.asStateFlow()
 
@@ -284,10 +311,11 @@ class MeshRuntime(context: Context, private val callsign: String) {
             _state.update { it.copy(lastTransportEvent = "connection-ready") }
             connectedEndpoints.add(endpointId)
             publishState()
+            flushPendingDisconnects()
             sendJson(endpointId, JSONObject().apply {
                 put("type", "HELLO")
                 put("deviceId", deviceId)
-                put("callsign", callsign)
+                put("callsign", currentCallsign)
                 put("v", PROTOCOL_VERSION)
             })
         }
@@ -344,10 +372,16 @@ class MeshRuntime(context: Context, private val callsign: String) {
                     return
                 }
                 val existing = contacts[remoteId]
-                if (existing?.trusted == true) {
+                val pendingDisconnect = pendingDisconnects[remoteId]
+                if (pendingDisconnect != null) {
+                    sendContactRevoke(remoteId)
+                    mainHandler.postDelayed({ client.disconnectFromEndpoint(endpointId) }, 500L)
+                    _state.update { it.copy(lastTransportEvent = "contact-revoke-sent") }
+                } else if (existing?.trusted == true) {
                     contacts[remoteId] = existing.copy(lastSeenEpochMs = System.currentTimeMillis())
                     persist()
                     publishState()
+                    sendProfileUpdate(remoteId)
                 } else if (!activePolicy().newPairingAllowed) {
                     client.disconnectFromEndpoint(endpointId)
                     fail("Стелс блокує нове парування", event = "stealth-pairing-blocked")
@@ -364,6 +398,11 @@ class MeshRuntime(context: Context, private val callsign: String) {
             "ACK" -> receiveAck(endpointId, json)
             "ALERT" -> receiveAlert(endpointId, json)
             "ALERT_ACK" -> receiveAlertAck(endpointId, json)
+            "RADIO" -> receiveRadio(endpointId, json)
+            "RADIO_ACK" -> receiveRadioAck(endpointId, json)
+            "PROFILE" -> receiveProfile(endpointId, json)
+            "CONTACT_REVOKE" -> receiveContactRevoke(endpointId, json)
+            "CONTACT_REVOKE_ACK" -> receiveContactRevokeAck(endpointId, json)
         }
     }
 
@@ -395,6 +434,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
         val to = json.optString("to")
         if (to == deviceId) {
             val contactId = pendingAcks.remove(messageId) ?: return
+            recordDelivery(contactId, success = true)
             updateMessage(contactId, messageId, DeliveryState.DELIVERED)
         } else if (activePolicy().relayAllowed && json.optInt("hops", 0) > 0) {
             json.put("hops", json.optInt("hops") - 1)
@@ -442,10 +482,143 @@ class MeshRuntime(context: Context, private val callsign: String) {
             val contactId = pending?.second ?: json.optString("from")
             val stored = sentAlerts[sentAlertId] ?: return
             if (contacts[contactId]?.trusted != true || stored.recipients.none { it.contactId == contactId }) return
+            recordDelivery(contactId, success = true)
             updateAlertRecipient(sentAlertId, contactId, AlertReceiptState.ACCEPTED)
         } else if (activePolicy().relayAllowed && json.optInt("hops", 0) > 0) {
             json.put("hops", json.optInt("hops") - 1)
             forwardExcept(endpointId, json)
+            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
+        }
+    }
+
+    private fun receiveRadio(endpointId: String, json: JSONObject) {
+        val radioId = json.optString("messageId")
+        val from = json.optString("from")
+        val to = json.optString("to")
+        var hops = json.optInt("hops", 8)
+        if (radioId.isBlank() || !seenFrames.add("radio:$radioId") || hops <= 0) return
+        if (to == deviceId) {
+            val contact = contacts[from]?.takeIf { it.trusted } ?: return
+            val plaintext = decryptBody(from, json.optString("nonce"), json.optString("ciphertext")) ?: return
+            val payload = runCatching { JSONObject(plaintext) }.getOrNull() ?: return
+            val channel = runCatching { RadioChannel.valueOf(payload.getString("channel")) }.getOrNull() ?: return
+            if (!acceptsRadioChannel(channel)) return
+            val audio = payload.optString("audio")
+            if (audio.isBlank()) return
+            val message = RadioMessage(
+                id = radioId,
+                channel = channel,
+                senderCallsign = contact.callsign,
+                direction = MessageDirection.INCOMING,
+                state = DeliveryState.DELIVERED,
+                durationMs = payload.optLong("durationMs", 0L),
+                audioBase64 = audio,
+                createdAtEpochMs = System.currentTimeMillis(),
+            )
+            radioMessages[radioId] = message
+            persist()
+            publishState()
+            sendJson(endpointId, JSONObject().apply {
+                put("type", "RADIO_ACK"); put("messageId", radioId); put("from", deviceId)
+                put("to", from); put("sentRadioId", payload.optString("sentRadioId")); put("hops", 8)
+            })
+        } else if (activePolicy().relayAllowed) {
+            hops -= 1
+            json.put("hops", hops)
+            forwardExcept(endpointId, json, radioPriority(runCatching {
+                RadioChannel.valueOf(json.optString("channel", RadioChannel.GLOBAL.name))
+            }.getOrDefault(RadioChannel.GLOBAL)))
+            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
+        }
+    }
+
+    private fun receiveRadioAck(endpointId: String, json: JSONObject) {
+        val radioId = json.optString("messageId")
+        if (radioId.isBlank() || !seenFrames.add("radio-ack:$radioId")) return
+        if (json.optString("to") == deviceId) {
+            val pending = pendingRadioAcks.remove(radioId)
+            val sentRadioId = pending?.first ?: json.optString("sentRadioId")
+            val contactId = pending?.second ?: json.optString("from")
+            if (contacts[contactId]?.trusted != true) return
+            recordDelivery(contactId, success = true)
+            updateRadioRecipient(sentRadioId, contactId, RadioReceiptState.DELIVERED)
+        } else if (activePolicy().relayAllowed && json.optInt("hops", 0) > 0) {
+            json.put("hops", json.optInt("hops") - 1)
+            forwardExcept(endpointId, json, MeshTrafficClass.VOICE)
+            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
+        }
+    }
+
+    private fun receiveProfile(endpointId: String, json: JSONObject) {
+        val from = json.optString("from")
+        val to = json.optString("to")
+        if (to == deviceId) {
+            val contact = contacts[from]?.takeIf { it.trusted } ?: return
+            val raw = decryptBody(from, json.optString("nonce"), json.optString("ciphertext"))?.trim() ?: return
+            val profile = runCatching { JSONObject(raw) }.getOrNull()
+            val callsign = (profile?.optString("callsign") ?: raw).trim().take(32)
+            val radioChannel = profile?.optString("radioChannel")
+                ?.let { runCatching { RadioChannel.valueOf(it) }.getOrNull() }
+                ?.takeIf(::isListeningRadioChannel)
+                ?: contact.radioChannel
+            if (callsign.isBlank()) return
+            contacts[from] = contact.copy(
+                callsign = callsign,
+                lastSeenEpochMs = System.currentTimeMillis(),
+                radioChannel = radioChannel,
+            )
+            persist()
+            publishState()
+        } else if (activePolicy().relayAllowed && json.optInt("hops", 0) > 0) {
+            json.put("hops", json.optInt("hops") - 1)
+            forwardExcept(endpointId, json, MeshTrafficClass.CONTROL)
+        }
+    }
+
+    private fun receiveContactRevoke(endpointId: String, json: JSONObject) {
+        val from = json.optString("from")
+        val to = json.optString("to")
+        if (to == deviceId) {
+            if (contacts[from]?.trusted != true) return
+            val raw = decryptBody(from, json.optString("nonce"), json.optString("ciphertext")) ?: return
+            if (!isContactDisconnectPayload(raw)) return
+            val ackEncrypted = encryptBody(from, contactDisconnectAckPayload(System.currentTimeMillis()))
+            if (ackEncrypted != null) {
+                sendJson(endpointId, JSONObject().apply {
+                    put("type", "CONTACT_REVOKE_ACK")
+                    put("messageId", json.optString("messageId"))
+                    put("from", deviceId)
+                    put("to", from)
+                    put("nonce", ackEncrypted.first)
+                    put("ciphertext", ackEncrypted.second)
+                    put("hops", 8)
+                })
+            }
+            purgeContact(from)
+            mainHandler.postDelayed({ client.disconnectFromEndpoint(endpointId) }, 500L)
+            _state.update { it.copy(lastTransportEvent = "contact-revoked-by-peer") }
+        } else if (activePolicy().relayAllowed && json.optInt("hops", 0) > 0) {
+            json.put("hops", json.optInt("hops") - 1)
+            forwardExcept(endpointId, json, MeshTrafficClass.CONTROL)
+            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
+        }
+    }
+
+    private fun receiveContactRevokeAck(endpointId: String, json: JSONObject) {
+        val from = json.optString("from")
+        val to = json.optString("to")
+        if (to == deviceId) {
+            val pending = pendingDisconnects[from] ?: return
+            val raw = decryptWithKeyBase64(pending.keyBase64, json.optString("nonce"), json.optString("ciphertext")) ?: return
+            if (!isContactDisconnectAckPayload(raw)) return
+            pendingDisconnects.remove(from)
+            persist()
+            publishState()
+            mainHandler.postDelayed({ client.disconnectFromEndpoint(endpointId) }, 300L)
+            _state.update { it.copy(lastTransportEvent = "contact-revoke-ack") }
+        } else if (activePolicy().relayAllowed && json.optInt("hops", 0) > 0) {
+            json.put("hops", json.optInt("hops") - 1)
+            forwardExcept(endpointId, json, MeshTrafficClass.CONTROL)
             _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
         }
     }
@@ -456,7 +629,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
             put("type", "ALERT_ACK"); put("messageId", alert.alertId); put("from", deviceId)
             put("to", alert.fromContactId); put("sentAlertId", alert.sentAlertId); put("hops", 8)
         }
-        deviceToEndpoint[alert.fromContactId]?.let { sendJson(it, frame) } ?: forwardExcept(null, frame)
+        deviceToEndpoint[alert.fromContactId]?.let { sendJson(it, frame) } ?: forwardExcept(null, frame, MeshTrafficClass.ALERT)
         _state.update { it.copy(incomingAlert = null) }
     }
 
@@ -508,12 +681,12 @@ class MeshRuntime(context: Context, private val callsign: String) {
                 put("nonce", encrypted.first); put("ciphertext", encrypted.second); put("hops", 8)
             }
             pendingAlertAcks[messageId] = sentId to contact.id
-            routeFrame(contact.id, frame)
+            routeFrame(contact.id, frame, MeshTrafficClass.ALERT)
             scope.launch {
                 val deadline = System.currentTimeMillis() + DELIVERY_TIMEOUT_MS
                 delay(1_500L)
                 while (pendingAlertAcks.containsKey(messageId) && System.currentTimeMillis() < deadline) {
-                    routeFrame(contact.id, frame)
+                    routeFrame(contact.id, frame, MeshTrafficClass.ALERT)
                     delay(2_000L)
                 }
                 if (pendingAlertAcks.containsKey(messageId)) {
@@ -522,6 +695,106 @@ class MeshRuntime(context: Context, private val callsign: String) {
             }
         }
         persist(); publishState()
+        return true
+    }
+
+    fun updateCallsign(newCallsign: String): Boolean {
+        val clean = newCallsign.trim().take(32)
+        if (clean.isBlank() || clean == currentCallsign) return false
+        currentCallsign = clean
+        _state.update { it.copy(callsign = clean) }
+        broadcastProfileUpdate()
+        publishState()
+        return true
+    }
+
+    fun setRadioChannel(channel: RadioChannel) {
+        if (!isListeningRadioChannel(channel)) return
+        if (channel == currentRadioChannel) return
+        currentRadioChannel = channel
+        prefs.edit().putString(PREFS_RADIO_CHANNEL, channel.name).apply()
+        _state.update { it.copy(radioChannel = channel) }
+        broadcastProfileUpdate()
+        publishState()
+    }
+
+    fun disconnectContact(contactId: String): Boolean {
+        val contact = contacts[contactId]?.takeIf { it.trusted } ?: return false
+        val key = contactKeys[contactId] ?: return false
+        val endpointId = deviceToEndpoint[contactId]
+        pendingDisconnects[contactId] = PendingContactDisconnect(
+            contactId = contact.id,
+            callsign = contact.callsign,
+            address = contact.address,
+            sas = contact.sas,
+            keyBase64 = key,
+            createdAtEpochMs = System.currentTimeMillis(),
+        )
+        sendContactRevoke(contactId)
+        purgeContact(contactId)
+        endpointId?.let(client::disconnectFromEndpoint)
+        persist()
+        publishState()
+        _state.update { it.copy(lastTransportEvent = "contact-disconnect-pending") }
+        return true
+    }
+
+    fun sendRadio(
+        channel: RadioChannel,
+        audioBytes: ByteArray,
+        durationMs: Long,
+        privateContactId: String?,
+    ): Boolean {
+        if (audioBytes.isEmpty() || audioBytes.size > MAX_RADIO_AUDIO_BYTES) return false
+        val recipients = resolveRadioRecipients(channel, contacts.values, privateContactId)
+        if (recipients.isEmpty()) return false
+        openEmergencyWakeIfNeeded()
+        val sentRadioId = UUID.randomUUID().toString()
+        val audio = Base64.getUrlEncoder().withoutPadding().encodeToString(audioBytes)
+        radioMessages[sentRadioId] = RadioMessage(
+            id = sentRadioId,
+            channel = channel,
+            senderCallsign = currentCallsign,
+            direction = MessageDirection.OUTGOING,
+            state = DeliveryState.IN_TRANSIT,
+            durationMs = durationMs,
+            audioBase64 = audio,
+            createdAtEpochMs = System.currentTimeMillis(),
+            recipients = recipients.map { RadioRecipientStatus(it.id, it.callsign, RadioReceiptState.PENDING) },
+        )
+        val traffic = radioPriority(channel)
+        recipients.forEach { contact ->
+            val messageId = UUID.randomUUID().toString()
+            val plaintext = JSONObject().apply {
+                put("channel", channel.name); put("durationMs", durationMs); put("audio", audio)
+                put("sentRadioId", sentRadioId)
+            }.toString()
+            val encrypted = encryptBody(contact.id, plaintext) ?: run {
+                updateRadioRecipient(sentRadioId, contact.id, RadioReceiptState.NOT_DELIVERED)
+                return@forEach
+            }
+            val frame = JSONObject().apply {
+                put("type", "RADIO"); put("messageId", messageId); put("from", deviceId); put("to", contact.id)
+                put("nonce", encrypted.first); put("ciphertext", encrypted.second); put("hops", 8)
+                put("channel", channel.name); put("priority", traffic.priority)
+            }
+            pendingRadioAcks[messageId] = sentRadioId to contact.id
+            routeFrame(contact.id, frame, traffic)
+            scope.launch {
+                val deadline = System.currentTimeMillis() + DELIVERY_TIMEOUT_MS
+                delay(1_500L)
+                while (pendingRadioAcks.containsKey(messageId) && System.currentTimeMillis() < deadline) {
+                    routeFrame(contact.id, frame, traffic)
+                    delay(2_000L)
+                }
+                if (pendingRadioAcks.remove(messageId) != null) {
+                    recordDelivery(contact.id, success = false)
+                    updateRadioRecipient(sentRadioId, contact.id, RadioReceiptState.NOT_DELIVERED)
+                }
+            }
+        }
+        persist()
+        publishState()
         return true
     }
 
@@ -534,7 +807,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
         if (!activePolicy().newPairingAllowed) return ""
         return PairingQrCodec.encode(PairingQrData(
             deviceId = deviceId,
-            callsign = callsign,
+            callsign = currentCallsign,
             discoveryToken = discoveryToken,
             pairKey = pairKey,
             expiresAtEpochMs = System.currentTimeMillis() + QR_VALIDITY_MS,
@@ -568,6 +841,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
         }
         scannedPeer = null
         _state.update { it.copy(pendingPairing = null, error = null) }
+        sendProfileUpdate(pending.id)
         persist(); publishState()
         return true
     }
@@ -629,11 +903,23 @@ class MeshRuntime(context: Context, private val callsign: String) {
         pendingAcks[messageId] = contactId
         updateMessage(contactId, messageId, DeliveryState.IN_TRANSIT)
         val direct = deviceToEndpoint[contactId]
-        if (direct != null) sendJson(direct, frame) else forwardExcept(null, frame)
+        if (direct != null) sendJson(direct, frame) else forwardExcept(null, frame, MeshTrafficClass.TEXT)
         scope.launch {
             delay(DELIVERY_TIMEOUT_MS)
-            if (pendingAcks.remove(messageId) != null) updateMessage(contactId, messageId, DeliveryState.FAILED, "Немає підтвердження доставки")
+            if (pendingAcks.remove(messageId) != null) {
+                recordDelivery(contactId, success = false)
+                updateMessage(contactId, messageId, DeliveryState.FAILED, "Немає підтвердження доставки")
+            }
         }
+    }
+
+    fun deleteChat(contactId: String): Boolean {
+        if (conversations.remove(contactId) == null) return false
+        pendingAcks.entries.removeIf { it.value == contactId }
+        persist()
+        publishState()
+        _state.update { it.copy(lastTransportEvent = "chat-deleted-local") }
+        return true
     }
 
     private fun sendJson(endpointId: String, json: JSONObject) {
@@ -641,16 +927,121 @@ class MeshRuntime(context: Context, private val callsign: String) {
             .addOnFailureListener { fail("Помилка передачі Nearby", it) }
     }
 
-    private fun routeFrame(contactId: String, frame: JSONObject) {
-        deviceToEndpoint[contactId]?.let { sendJson(it, frame) } ?: forwardExcept(null, frame)
+    private fun routeFrame(contactId: String, frame: JSONObject, trafficClass: MeshTrafficClass) {
+        forwardExcept(null, frame, trafficClass)
     }
 
-    private fun forwardExcept(excluded: String?, json: JSONObject) {
-        connectedEndpoints.filter { it != excluded }.forEach { sendJson(it, json) }
+    private fun sendContactRevoke(contactId: String) {
+        val pending = pendingDisconnects[contactId] ?: return
+        val payload = contactDisconnectPayload(pending.createdAtEpochMs)
+        val encrypted = encryptWithKeyBase64(pending.keyBase64, payload) ?: return
+        val frame = JSONObject().apply {
+            put("type", "CONTACT_REVOKE")
+            put("messageId", UUID.randomUUID().toString())
+            put("from", deviceId)
+            put("to", contactId)
+            put("nonce", encrypted.first)
+            put("ciphertext", encrypted.second)
+            put("hops", 8)
+        }
+        forwardExcept(null, frame, MeshTrafficClass.CONTROL)
     }
 
-    private fun encryptBody(contactId: String, body: String): Pair<String, String>? = runCatching {
-        val key = Base64.getUrlDecoder().decode(contactKeys[contactId])
+    private fun flushPendingDisconnects() {
+        if (connectedEndpoints.isEmpty()) return
+        pendingDisconnects.keys.toList().forEach(::sendContactRevoke)
+    }
+
+    private fun purgeContact(contactId: String) {
+        contacts.remove(contactId)
+        contactKeys.remove(contactId)
+        conversations.remove(contactId)
+        pendingAcks.entries.removeIf { it.value == contactId }
+        pendingAlertAcks.entries.removeIf { it.value.second == contactId }
+        pendingRadioAcks.entries.removeIf { it.value.second == contactId }
+        deviceToEndpoint.remove(contactId)?.let { endpointId -> endpointToDevice.remove(endpointId) }
+    }
+
+    private fun acceptsRadioChannel(channel: RadioChannel): Boolean = when (channel) {
+        RadioChannel.GLOBAL, RadioChannel.COMMAND, RadioChannel.PRIVATE -> true
+        else -> channel == currentRadioChannel
+    }
+
+    private fun broadcastProfileUpdate() {
+        connectedEndpoints.forEach { endpointId ->
+            endpointToDevice[endpointId]?.let(::sendProfileUpdate)
+        }
+    }
+
+    private fun sendProfileUpdate(contactId: String) {
+        if (contacts[contactId]?.trusted != true) return
+        val endpointId = deviceToEndpoint[contactId] ?: return
+        val profile = JSONObject().apply {
+            put("callsign", currentCallsign)
+            put("radioChannel", currentRadioChannel.name)
+        }.toString()
+        val encrypted = encryptBody(contactId, profile) ?: return
+        sendJson(endpointId, JSONObject().apply {
+            put("type", "PROFILE")
+            put("messageId", UUID.randomUUID().toString())
+            put("from", deviceId)
+            put("to", contactId)
+            put("nonce", encrypted.first)
+            put("ciphertext", encrypted.second)
+            put("hops", 2)
+        })
+    }
+
+    private fun forwardExcept(excluded: String?, json: JSONObject, trafficClass: MeshTrafficClass = MeshTrafficClass.CONTROL) {
+        val targetDeviceId = json.optString("to").takeIf { it.isNotBlank() }
+        val plan = selectMeshNextHops(
+            sourceDeviceId = deviceId,
+            targetDeviceId = targetDeviceId,
+            links = linkSnapshots(excluded),
+            endpointByDeviceId = deviceToEndpoint.filterValues { it != excluded },
+            topologyEdges = localTopologyEdges(excluded),
+            nowEpochMs = System.currentTimeMillis(),
+            trafficClass = trafficClass,
+        )
+        plan.nextHopEndpointIds.forEach { endpointId -> sendJson(endpointId, json) }
+        _state.update { it.copy(lastTransportEvent = "route:${plan.reason}") }
+    }
+
+    private fun linkSnapshots(excluded: String?): List<MeshLinkSnapshot> = connectedEndpoints
+        .filter { it != excluded }
+        .map { endpointId ->
+            val contactId = endpointToDevice[endpointId]
+            val contact = contactId?.let(contacts::get)
+            MeshLinkSnapshot(
+                endpointId = endpointId,
+                deviceId = contactId,
+                callsign = contact?.callsign ?: "Nearby",
+                trusted = contact?.trusted == true,
+                connected = true,
+                lastSeenEpochMs = contact?.lastSeenEpochMs,
+                successfulDeliveries = contactId?.let { deliverySuccess[it] } ?: 0,
+                failedDeliveries = contactId?.let { deliveryFailure[it] } ?: 0,
+            )
+        }
+
+    private fun localTopologyEdges(excluded: String?): List<MeshTopologyEdge> = endpointToDevice
+        .filterKeys { it != excluded }
+        .values
+        .flatMap { linkedDeviceId ->
+            listOf(
+                MeshTopologyEdge(deviceId, linkedDeviceId),
+                MeshTopologyEdge(linkedDeviceId, deviceId),
+            )
+        }
+
+    private fun encryptBody(contactId: String, body: String): Pair<String, String>? =
+        contactKeys[contactId]?.let { encryptWithKeyBase64(it, body) }
+
+    private fun decryptBody(contactId: String, nonceValue: String, ciphertextValue: String): String? =
+        contactKeys[contactId]?.let { decryptWithKeyBase64(it, nonceValue, ciphertextValue) }
+
+    private fun encryptWithKeyBase64(keyBase64: String, body: String): Pair<String, String>? = runCatching {
+        val key = Base64.getUrlDecoder().decode(keyBase64)
         val nonce = ByteArray(12).also(SecureRandom()::nextBytes)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
@@ -658,8 +1049,8 @@ class MeshRuntime(context: Context, private val callsign: String) {
             Base64.getUrlEncoder().withoutPadding().encodeToString(cipher.doFinal(body.toByteArray(Charsets.UTF_8)))
     }.getOrNull()
 
-    private fun decryptBody(contactId: String, nonceValue: String, ciphertextValue: String): String? = runCatching {
-        val key = Base64.getUrlDecoder().decode(contactKeys[contactId])
+    private fun decryptWithKeyBase64(keyBase64: String, nonceValue: String, ciphertextValue: String): String? = runCatching {
+        val key = Base64.getUrlDecoder().decode(keyBase64)
         val nonce = Base64.getUrlDecoder().decode(nonceValue)
         val ciphertext = Base64.getUrlDecoder().decode(ciphertextValue)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -683,18 +1074,45 @@ class MeshRuntime(context: Context, private val callsign: String) {
         persist(); publishState()
     }
 
+    private fun updateRadioRecipient(radioId: String, contactId: String, state: RadioReceiptState) {
+        radioMessages.computeIfPresent(radioId) { _, radio ->
+            radio.withRadioRecipientState(contactId, state).withPurgedOutgoingAudioAfterDelivery()
+        }
+        persist()
+        publishState()
+    }
+
+    private fun recordDelivery(contactId: String, success: Boolean) {
+        val target = if (success) deliverySuccess else deliveryFailure
+        target[contactId] = (target[contactId] ?: 0) + 1
+    }
+
     private fun publishState() {
         _state.update { current -> current.copy(
+            callsign = currentCallsign,
+            radioChannel = currentRadioChannel,
             contacts = contacts.values.sortedBy { it.callsign },
             conversations = conversations.mapValues { (_, v) -> synchronized(v) { v.toList() } },
+            radioMessages = radioMessages.values.sortedByDescending { it.createdAtEpochMs },
             alertPresets = alertPresets.values.sortedBy { it.createdAtEpochMs },
             sentAlerts = sentAlerts.values.sortedByDescending { it.createdAtEpochMs },
             activeLinks = connectedEndpoints.size,
             discoveredPeers = discovered.size,
             knownDiscoveredPeers = discovered.keys.count { token -> contacts.values.any { it.trusted && it.address == token } },
             endpoint = "Nearby • ${connectedEndpoints.size} link(s)",
+            meshAiSummary = meshAiSummary(),
+            meshAiQueueSummary = "Черга: ALERT ${MeshTrafficClass.ALERT.priority} > COMMAND ${MeshTrafficClass.COMMAND_VOICE.priority} > VOICE ${MeshTrafficClass.VOICE.priority} > TEXT ${MeshTrafficClass.TEXT.priority}",
         ) }
         publishStealth(activePolicy())
+    }
+
+    private fun meshAiSummary(): String {
+        val best = rankMeshLinks(linkSnapshots(null), System.currentTimeMillis(), MeshTrafficClass.TEXT).firstOrNull()
+        return if (best == null) {
+            "Mesh AI: немає активних лінків, використовується store-and-forward"
+        } else {
+            "Mesh AI: найкращий лінк ${best.scorePercent}% (${best.reason})"
+        }
     }
 
     private fun publishStealth(policy: StealthPolicy) {
@@ -720,11 +1138,27 @@ class MeshRuntime(context: Context, private val callsign: String) {
     private fun persist() {
         val contactJson = JSONArray().apply { contacts.values.forEach { c -> put(JSONObject().apply {
             put("id", c.id); put("callsign", c.callsign); put("token", c.address); put("sas", c.sas); put("created", c.createdAtEpochMs); put("seen", c.lastSeenEpochMs ?: 0)
+            put("radioChannel", c.radioChannel.name)
         }) } }
         val messageJson = JSONArray().apply { conversations.values.flatten().takeLast(500).forEach { m -> put(JSONObject().apply {
             put("id", m.id); put("contact", m.contactId); put("body", m.body); put("direction", m.direction.name); put("state", m.state.name); put("reason", m.reason); put("created", m.createdAtEpochMs)
         }) } }
+        val radioJson = JSONArray().apply { radioMessages.values.sortedByDescending { it.createdAtEpochMs }.take(50).forEach { m -> put(JSONObject().apply {
+            put("id", m.id); put("channel", m.channel.name); put("sender", m.senderCallsign); put("direction", m.direction.name)
+            put("state", m.state.name); put("duration", m.durationMs); put("audio", m.audioBase64); put("created", m.createdAtEpochMs)
+            put("reason", m.reason); put("recipients", JSONArray().apply { m.recipients.forEach { r -> put(JSONObject().apply {
+                put("id", r.contactId); put("callsign", r.callsign); put("state", r.state.name)
+            }) } })
+        }) } }
         val keyJson = JSONObject().apply { contactKeys.forEach { (id, key) -> put(id, key) } }
+        val pendingDisconnectJson = JSONArray().apply { pendingDisconnects.values.forEach { pending -> put(JSONObject().apply {
+            put("id", pending.contactId)
+            put("callsign", pending.callsign)
+            put("token", pending.address)
+            put("sas", pending.sas)
+            put("key", pending.keyBase64)
+            put("created", pending.createdAtEpochMs)
+        }) } }
         val presetJson = JSONArray().apply { alertPresets.values.forEach { p -> put(JSONObject().apply {
             put("id", p.id); put("name", p.name); put("message", p.message); put("icon", p.icon.name); put("sound", p.sound.name)
             put("all", p.sendToAll); put("recipients", JSONArray(p.recipientIds.toList())); put("created", p.createdAtEpochMs)
@@ -736,7 +1170,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
             }) } })
         }) } }
         prefs.edit().putString(PREFS_CONTACTS, contactJson.toString()).putString(PREFS_MESSAGES, messageJson.toString())
-            .putString(PREFS_CONTACT_KEYS, keyJson.toString()).putString(PREFS_ALERT_PRESETS, presetJson.toString())
+            .putString(PREFS_RADIO_MESSAGES, radioJson.toString()).putString(PREFS_CONTACT_KEYS, keyJson.toString()).putString(PREFS_PENDING_DISCONNECTS, pendingDisconnectJson.toString()).putString(PREFS_ALERT_PRESETS, presetJson.toString())
             .putString(PREFS_SENT_ALERTS, sentJson.toString()).apply()
     }
 
@@ -746,9 +1180,29 @@ class MeshRuntime(context: Context, private val callsign: String) {
             keys.keys().forEach { id -> contactKeys[id] = keys.getString(id) }
         }
         runCatching {
+            val array = JSONArray(prefs.getString(PREFS_PENDING_DISCONNECTS, "[]") ?: "[]")
+            for (i in 0 until array.length()) array.getJSONObject(i).let { o ->
+                pendingDisconnects[o.getString("id")] = PendingContactDisconnect(
+                    contactId = o.getString("id"),
+                    callsign = o.optString("callsign", "Відключений вузол"),
+                    address = o.optString("token", "Nearby"),
+                    sas = o.optString("sas", ""),
+                    keyBase64 = o.getString("key"),
+                    createdAtEpochMs = o.optLong("created", System.currentTimeMillis()),
+                )
+            }
+        }
+        runCatching {
             val array = JSONArray(prefs.getString(PREFS_CONTACTS, "[]") ?: "[]")
             for (i in 0 until array.length()) array.getJSONObject(i).let { o -> contacts[o.getString("id")] = MeshContact(
-                o.getString("id"), o.getString("callsign"), o.optString("token", "Nearby"), o.getString("sas"), true, o.getLong("created"), o.optLong("seen").takeIf { it > 0 }
+                o.getString("id"),
+                o.getString("callsign"),
+                o.optString("token", "Nearby"),
+                o.getString("sas"),
+                true,
+                o.getLong("created"),
+                o.optLong("seen").takeIf { it > 0 },
+                runCatching { RadioChannel.valueOf(o.optString("radioChannel", RadioChannel.GLOBAL.name)) }.getOrDefault(RadioChannel.GLOBAL),
             ) }
         }
         runCatching {
@@ -756,6 +1210,28 @@ class MeshRuntime(context: Context, private val callsign: String) {
             for (i in 0 until array.length()) array.getJSONObject(i).let { o ->
                 val m = ChatMessage(o.getString("id"), o.getString("contact"), o.getString("body"), MessageDirection.valueOf(o.getString("direction")), DeliveryState.valueOf(o.getString("state")), o.optString("reason").takeIf { it.isNotBlank() && it != "null" }, o.getLong("created"))
                 conversations.getOrPut(m.contactId) { mutableListOf() }.add(m)
+            }
+        }
+        runCatching {
+            val array = JSONArray(prefs.getString(PREFS_RADIO_MESSAGES, "[]") ?: "[]")
+            for (i in 0 until array.length()) array.getJSONObject(i).let { o ->
+                val rawRecipients = o.optJSONArray("recipients") ?: JSONArray()
+                val recipients = (0 until rawRecipients.length()).map { index -> rawRecipients.getJSONObject(index).let { r ->
+                    val restored = RadioReceiptState.valueOf(r.getString("state"))
+                    RadioRecipientStatus(r.getString("id"), r.getString("callsign"), if (restored == RadioReceiptState.PENDING) RadioReceiptState.NOT_DELIVERED else restored)
+                } }
+                radioMessages[o.getString("id")] = RadioMessage(
+                    id = o.getString("id"),
+                    channel = RadioChannel.valueOf(o.getString("channel")),
+                    senderCallsign = o.getString("sender"),
+                    direction = MessageDirection.valueOf(o.getString("direction")),
+                    state = DeliveryState.valueOf(o.getString("state")),
+                    durationMs = o.getLong("duration"),
+                    audioBase64 = o.getString("audio"),
+                    createdAtEpochMs = o.getLong("created"),
+                    recipients = recipients,
+                    reason = o.optString("reason").takeIf { it.isNotBlank() && it != "null" },
+                ).withPurgedOutgoingAudioAfterDelivery()
             }
         }
         runCatching {

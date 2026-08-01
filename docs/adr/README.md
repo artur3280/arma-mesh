@@ -12,6 +12,8 @@ ADR фиксируют причины значимых решений TACTICAL M
 | [0004](0004-application-layer-store-forward.md) | Application-layer store-and-forward | Accepted | 2026-07-31 |
 | [0005](0005-separate-session-and-envelope-keys.md) | Раздельные session и envelope keys | Accepted | 2026-07-31 |
 | [0006](0006-operator-stealth-mode.md) | Operator stealth mode | Accepted | 2026-08-01 |
+| [0007](0007-push-to-talk-radio-and-rule-based-mesh-ai.md) | Push-to-talk radio and rule-based Mesh AI | Accepted | 2026-08-01 |
+| [0008](0008-mutual-contact-disconnect.md) | Mutual trusted-contact disconnect | Accepted | 2026-08-01 |
 
 Статусы: `Proposed`, `Accepted`, `Rejected`, `Deprecated`, `Superseded`.
 

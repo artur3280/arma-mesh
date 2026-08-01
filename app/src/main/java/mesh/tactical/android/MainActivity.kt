@@ -6,8 +6,10 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color.BLACK
 import android.graphics.Color.WHITE
+import android.media.AudioAttributes
 import android.os.Build
 import android.os.Bundle
+import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -17,6 +19,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,9 +45,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +72,8 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
+import java.io.File
+import java.util.Base64
 import java.util.Date
 import java.util.Locale
 
@@ -95,7 +113,7 @@ private fun TacticalMeshApp() {
             if (callsign.isBlank()) Onboarding {
                 prefs.edit().putString("callsign", it).apply()
                 callsign = it
-            } else MeshHome(callsign)
+            } else MeshHome(callsign, onCallsignChanged = { callsign = it })
         }
     }
 }
@@ -132,19 +150,23 @@ private fun Onboarding(onContinue: (String) -> Unit) {
     }
 }
 
-private enum class Tab { NETWORK, ALERTS, CHAT, DEVICES }
+private enum class Tab { NETWORK, ALERTS, RADIO, CHAT, DEVICES }
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun MeshHome(callsign: String) {
+private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
     val context = LocalContext.current
-    val runtime = remember(callsign) { MeshRuntime(context.applicationContext, callsign) }
+    val focusManager = LocalFocusManager.current
+    val runtime = remember { MeshRuntime(context.applicationContext, callsign) }
     val state by runtime.state.collectAsState()
     var tab by remember { mutableStateOf(Tab.NETWORK) }
     var selectedContactId by remember { mutableStateOf<String?>(null) }
     var showMyQr by remember { mutableStateOf(false) }
     var scanPayload by remember { mutableStateOf("") }
     var scanResultMessage by remember { mutableStateOf<String?>(null) }
+    var audioPermissionGranted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val radioPermissions = remember {
         buildList {
@@ -175,6 +197,10 @@ private fun MeshHome(callsign: String) {
             setBeepEnabled(false)
             setOrientationLocked(false)
         }) else scanResultMessage = context.getString(R.string.camera_permission_denied)
+    }
+    val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        audioPermissionGranted = granted
+        if (!granted) scanResultMessage = context.getString(R.string.radio_permission_denied)
     }
 
     LaunchedEffect(runtime) { runtime.setPermissionsGranted(radioGranted()) }
@@ -257,14 +283,22 @@ private fun MeshHome(callsign: String) {
     }
 
     Scaffold(
+        modifier = Modifier.clearFocusOnTap(focusManager),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(callsign, fontWeight = FontWeight.Bold)
-                        Text(stringResource(R.string.top_node_label), fontSize = 11.sp, color = TacticalGreen)
-                    }
+                    EditableCallsignTitle(
+                        callsign = state.callsign,
+                        onSave = { value ->
+                            context.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
+                                .edit()
+                                .putString("callsign", value)
+                                .apply()
+                            onCallsignChanged(value)
+                            runtime.updateCallsign(value)
+                        },
+                    )
                 },
                 actions = {
                     Text(
@@ -286,6 +320,7 @@ private fun MeshHome(callsign: String) {
             NavigationBar {
                 NavigationBarItem(selected = tab == Tab.NETWORK, onClick = { tab = Tab.NETWORK }, icon = { Icon(Icons.Default.Home, null) }, label = { Text(stringResource(R.string.tab_network)) })
                 NavigationBarItem(selected = tab == Tab.ALERTS, onClick = { tab = Tab.ALERTS }, icon = { AlertTypeIcon(AlertIconType.AIR_RAID) }, label = { Text(stringResource(R.string.tab_alerts)) })
+                NavigationBarItem(selected = tab == Tab.RADIO, onClick = { tab = Tab.RADIO }, icon = { Icon(Icons.Default.Send, null) }, label = { Text(stringResource(R.string.tab_radio)) })
                 NavigationBarItem(selected = tab == Tab.CHAT, onClick = { tab = Tab.CHAT }, icon = { Icon(Icons.Default.Email, null) }, label = { Text(stringResource(R.string.tab_chat)) })
                 NavigationBarItem(selected = tab == Tab.DEVICES, onClick = { tab = Tab.DEVICES }, icon = { Icon(Icons.Default.Person, null) }, label = { Text(stringResource(R.string.tab_nodes)) })
             }
@@ -306,11 +341,22 @@ private fun MeshHome(callsign: String) {
                     onTrigger = runtime::triggerAlert,
                     onDelete = runtime::deleteAlertPreset,
                 )
+                Tab.RADIO -> RadioScreen(
+                    state = state,
+                    audioPermissionGranted = audioPermissionGranted,
+                    onRequestAudioPermission = { audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                    onChannelChanged = runtime::setRadioChannel,
+                    onSend = runtime::sendRadio,
+                )
                 Tab.CHAT -> ChatScreen(
                     state = state,
                     selectedContactId = selectedContactId,
                     onSelectContact = { selectedContactId = it },
-                    onBack = { selectedContactId = null }
+                    onBack = { selectedContactId = null },
+                    onDeleteChat = { contactId ->
+                        runtime.deleteChat(contactId)
+                        if (selectedContactId == contactId) selectedContactId = null
+                    },
                 ) { contactId, body ->
                     runtime.sendMessage(contactId, body)
                 }
@@ -337,13 +383,81 @@ private fun MeshHome(callsign: String) {
                                 setOrientationLocked(false)
                             })
                         } else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                    }
+                    },
+                    onDisconnect = runtime::disconnectContact,
                 )
             }
         }
 
     }
 
+}
+
+@Composable
+private fun EditableCallsignTitle(callsign: String, onSave: (String) -> Unit) {
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var draft by remember(callsign) { mutableStateOf(callsign) }
+    var focused by remember { mutableStateOf(false) }
+    fun commitDraft() {
+        val clean = draft.trim()
+        if (clean.isNotBlank()) {
+            draft = clean
+            onSave(clean)
+        } else {
+            draft = callsign
+        }
+    }
+    Column {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it.take(32) },
+            singleLine = true,
+            textStyle = LocalTextStyle.current.copy(fontWeight = FontWeight.Bold, fontSize = 16.sp),
+            modifier = Modifier
+                .widthIn(min = 120.dp, max = 230.dp)
+                .heightIn(min = 52.dp)
+                .onPreviewKeyEvent { event ->
+                    if (event.key == Key.Enter && event.type == KeyEventType.KeyUp) {
+                        commitDraft()
+                        keyboardController?.hide()
+                        focusManager.clearFocus(force = true)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .onFocusChanged { state ->
+                    if (focused && !state.isFocused) {
+                        commitDraft()
+                    }
+                    focused = state.isFocused
+                },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                commitDraft()
+                keyboardController?.hide()
+                focusManager.clearFocus(force = true)
+            }),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = TacticalGreen,
+                unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+            ),
+        )
+        Text(stringResource(R.string.top_node_label), fontSize = 11.sp, color = TacticalGreen)
+    }
+}
+
+private fun Modifier.clearFocusOnTap(focusManager: FocusManager): Modifier = pointerInput(focusManager) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val up = waitForUpOrCancellation()
+        if (up != null && !up.isConsumed) {
+            focusManager.clearFocus(force = true)
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -753,14 +867,290 @@ private fun stealthModeDescription(mode: StealthMode): String = stringResource(w
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
+private fun RadioScreen(
+    state: MeshUiState,
+    audioPermissionGranted: Boolean,
+    onRequestAudioPermission: () -> Unit,
+    onChannelChanged: (RadioChannel) -> Unit,
+    onSend: (RadioChannel, ByteArray, Long, String?) -> Boolean,
+) {
+    val context = LocalContext.current
+    val recorder = remember { RadioRecorder(context.applicationContext) }
+    val activePlayers = remember { mutableStateListOf<MediaPlayer>() }
+    var channel by remember { mutableStateOf(state.radioChannel) }
+    var channelExpanded by remember { mutableStateOf(false) }
+    var privateContactId by remember { mutableStateOf<String?>(null) }
+    var privateExpanded by remember { mutableStateOf(false) }
+    var recording by remember { mutableStateOf(false) }
+    var operationMessage by remember { mutableStateOf<String?>(null) }
+    val trusted = state.contacts.filter { it.trusted }
+    val channelRecipients = resolveRadioRecipients(channel, trusted, privateContactId)
+    val canSend = channelRecipients.isNotEmpty()
+
+    LaunchedEffect(state.radioChannel) {
+        channel = state.radioChannel
+    }
+
+    operationMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { operationMessage = null },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { operationMessage = null }) { Text(stringResource(R.string.action_close)) } },
+        )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            recorder.stop()
+            activePlayers.toList().forEach { runCatching { it.release() } }
+            activePlayers.clear()
+        }
+    }
+
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.radio_title), fontSize = 24.sp, fontWeight = FontWeight.Black)
+                    Text(radioChannelLabel(channel), color = TacticalGreen, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.radio_current_channel, radioChannelLabel(state.radioChannel)), color = androidx.compose.ui.graphics.Color.LightGray)
+                    Text(if (recording) stringResource(R.string.radio_live) else stringResource(R.string.radio_ready), color = if (recording) AlertRed else androidx.compose.ui.graphics.Color.LightGray)
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(150.dp)
+                            .background(if (recording) AlertRed else TacticalGreen, RoundedCornerShape(8.dp))
+                            .pointerInput(audioPermissionGranted, channel, privateContactId, canSend, channelRecipients.size) {
+                                detectTapGestures(onPress = {
+                                    if (!audioPermissionGranted) {
+                                        onRequestAudioPermission()
+                                        return@detectTapGestures
+                                    }
+                                    if (!canSend) {
+                                        operationMessage = context.getString(R.string.radio_no_recipients)
+                                        return@detectTapGestures
+                                    }
+                                    if (!recorder.start()) {
+                                        operationMessage = context.getString(R.string.radio_record_failed)
+                                        return@detectTapGestures
+                                    }
+                                    recording = true
+                                    val released = tryAwaitRelease()
+                                    val recorded = recorder.stop()
+                                    recording = false
+                                    if (released && recorded != null) {
+                                        val ok = onSend(channel, recorded.bytes, recorded.durationMs, privateContactId)
+                                        if (!ok) operationMessage = context.getString(R.string.radio_send_failed)
+                                    }
+                                })
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            stringResource(if (recording) R.string.radio_release_to_send else R.string.radio_press_to_talk),
+                            color = Night,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 24.sp,
+                        )
+                    }
+                    if (!audioPermissionGranted) {
+                        Button(onClick = onRequestAudioPermission, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                            Text(stringResource(R.string.radio_grant_microphone))
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            ExposedDropdownMenuBox(expanded = channelExpanded, onExpandedChange = { channelExpanded = it }) {
+                OutlinedTextField(
+                    value = radioChannelLabel(channel),
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text(stringResource(R.string.radio_channel_label)) },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(channelExpanded) },
+                    modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                )
+                ExposedDropdownMenu(expanded = channelExpanded, onDismissRequest = { channelExpanded = false }) {
+                    RadioChannel.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(radioChannelLabel(option)) },
+                            onClick = {
+                                channel = option
+                                channelExpanded = false
+                                if (isListeningRadioChannel(option)) onChannelChanged(option)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.radio_listening_title), color = TacticalGreen, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.radio_listening_hint, radioChannelLabel(state.radioChannel)), color = androidx.compose.ui.graphics.Color.LightGray)
+                    val recipientText = if (channelRecipients.isEmpty()) {
+                        stringResource(R.string.radio_no_channel_nodes)
+                    } else {
+                        channelRecipients.joinToString(", ") { "${it.callsign} (${it.radioChannel.name})" }
+                    }
+                    Text(stringResource(R.string.radio_recipients_on_channel, recipientText), color = if (channelRecipients.isEmpty()) Amber else HighContrastText)
+                }
+            }
+        }
+        if (channel == RadioChannel.PRIVATE) item {
+            ExposedDropdownMenuBox(expanded = privateExpanded, onExpandedChange = { privateExpanded = it }) {
+                OutlinedTextField(
+                    value = trusted.firstOrNull { it.id == privateContactId }?.callsign ?: stringResource(R.string.radio_private_select),
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text(stringResource(R.string.radio_private_label)) },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(privateExpanded) },
+                    modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                )
+                ExposedDropdownMenu(expanded = privateExpanded, onDismissRequest = { privateExpanded = false }) {
+                    trusted.forEach { contact ->
+                        DropdownMenuItem(
+                            text = { Text(contact.callsign) },
+                            onClick = { privateContactId = contact.id; privateExpanded = false },
+                        )
+                    }
+                }
+            }
+        }
+        if (state.radioMessages.isEmpty()) item {
+            Text(stringResource(R.string.radio_empty), color = androidx.compose.ui.graphics.Color.Gray)
+        }
+        items(state.radioMessages, key = { it.id }) { message ->
+            RadioMessageCard(message = message, onPlay = { playRadioMessage(context, message, activePlayers) })
+        }
+    }
+}
+
+@Composable
+private fun RadioMessageCard(message: RadioMessage, onPlay: () -> Unit) {
+    val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(message.createdAtEpochMs))
+    val status = when (message.state) {
+        DeliveryState.QUEUED -> stringResource(R.string.chat_status_queued)
+        DeliveryState.IN_TRANSIT -> stringResource(R.string.chat_status_in_transit)
+        DeliveryState.DELIVERED -> stringResource(R.string.chat_status_delivered)
+        DeliveryState.FAILED -> stringResource(R.string.chat_status_failed)
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${radioChannelLabel(message.channel)} · ${message.senderCallsign}", fontWeight = FontWeight.Bold)
+                    Text("${message.durationMs / 1000.0}s · $status · $ts", color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
+                }
+                if (message.audioBase64.isBlank()) {
+                    Text(
+                        stringResource(R.string.radio_audio_purged_after_delivery),
+                        color = androidx.compose.ui.graphics.Color.Gray,
+                        fontSize = 12.sp,
+                    )
+                } else {
+                    Button(onClick = onPlay, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.radio_play))
+                    }
+                }
+            }
+            if (message.recipients.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    message.recipients.forEach { recipient ->
+                        Text(
+                            "${recipient.callsign}: ${radioReceiptLabel(recipient.state)}",
+                            color = if (recipient.state == RadioReceiptState.DELIVERED) TacticalGreen else AlertRed,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun radioChannelLabel(channel: RadioChannel): String = stringResource(when (channel) {
+    RadioChannel.GLOBAL -> R.string.radio_channel_global
+    RadioChannel.TEAM -> R.string.radio_channel_team
+    RadioChannel.DRONE -> R.string.radio_channel_drone
+    RadioChannel.MEDIC -> R.string.radio_channel_medic
+    RadioChannel.COMMAND -> R.string.radio_channel_command
+    RadioChannel.PRIVATE -> R.string.radio_channel_private
+})
+
+@Composable
+private fun radioReceiptLabel(state: RadioReceiptState): String = stringResource(when (state) {
+    RadioReceiptState.PENDING -> R.string.radio_receipt_pending
+    RadioReceiptState.DELIVERED -> R.string.radio_receipt_delivered
+    RadioReceiptState.NOT_DELIVERED -> R.string.radio_receipt_failed
+})
+
+private fun playRadioMessage(context: Context, message: RadioMessage, activePlayers: MutableList<MediaPlayer>) {
+    val bytes = runCatching { Base64.getUrlDecoder().decode(message.audioBase64) }.getOrNull() ?: return
+    val file = File.createTempFile("radio-play-", ".ogg", context.cacheDir)
+    file.writeBytes(bytes)
+    val player = MediaPlayer()
+    activePlayers.add(player)
+    player.setOnCompletionListener {
+        activePlayers.remove(it)
+        it.release()
+        file.delete()
+    }
+    player.setOnErrorListener { mediaPlayer, _, _ ->
+        activePlayers.remove(mediaPlayer)
+        mediaPlayer.release()
+        file.delete()
+        true
+    }
+    runCatching {
+        player.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        player.setDataSource(file.absolutePath)
+        player.setVolume(1.0f, 1.0f)
+        player.prepare()
+        player.start()
+    }.onFailure {
+        activePlayers.remove(player)
+        player.release()
+        file.delete()
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun ChatScreen(
     state: MeshUiState,
     selectedContactId: String?,
     onSelectContact: (String) -> Unit,
     onBack: () -> Unit,
+    onDeleteChat: (String) -> Unit,
     onSend: (String, String) -> Unit
 ) {
     val trusted = state.contacts.filter { it.trusted }
+    var deleteCandidate by remember { mutableStateOf<MeshContact?>(null) }
+    deleteCandidate?.let { contact ->
+        AlertDialog(
+            onDismissRequest = { deleteCandidate = null },
+            title = { Text(stringResource(R.string.chat_delete_title)) },
+            text = { Text(stringResource(R.string.chat_delete_confirm, contact.callsign)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteChat(contact.id)
+                    deleteCandidate = null
+                }) { Text(stringResource(R.string.chat_delete_action)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCandidate = null }) { Text(stringResource(R.string.action_no)) }
+            },
+        )
+    }
     if (selectedContactId == null) {
         Column(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -776,11 +1166,18 @@ private fun ChatScreen(
                 }
                 items(trusted) { contact ->
                     val latest = state.conversations[contact.id]?.lastOrNull()
+                    val messages = state.conversations[contact.id].orEmpty()
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("${contact.callsign} (${contact.sas})", fontWeight = FontWeight.Bold)
                                 Text(latest?.body ?: stringResource(R.string.chat_none), color = androidx.compose.ui.graphics.Color.Gray)
+                            }
+                            IconButton(
+                                onClick = { deleteCandidate = contact },
+                                enabled = canDeleteChat(messages),
+                            ) {
+                                Icon(Icons.Default.Delete, stringResource(R.string.chat_delete_action), tint = if (canDeleteChat(messages)) AlertRed else androidx.compose.ui.graphics.Color.Gray)
                             }
                             TextButton(onClick = { onSelectContact(contact.id) }) { Text(stringResource(R.string.chat_open)) }
                         }
@@ -801,7 +1198,15 @@ private fun ChatScreen(
                 IconButton(onClick = onBack) {
                     Icon(Icons.Default.ArrowBack, null)
                 }
-            }
+            },
+            actions = {
+                IconButton(
+                    onClick = { contact?.let { deleteCandidate = it } },
+                    enabled = canDeleteChat(messages),
+                ) {
+                    Icon(Icons.Default.Delete, stringResource(R.string.chat_delete_action), tint = if (canDeleteChat(messages)) AlertRed else androidx.compose.ui.graphics.Color.Gray)
+                }
+            },
         )
         if (messages.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -886,9 +1291,27 @@ private fun DevicesScreen(
     onApplyPairing: (String) -> Unit,
     onOpenMyQr: () -> Unit,
     onScanQr: () -> Unit,
+    onDisconnect: (String) -> Boolean,
 ) {
     val contacts = state.contacts
     val pairingAllowed = state.stealthMode == StealthMode.OFF || state.stealthMode == StealthMode.QUIET
+    var disconnectCandidate by remember { mutableStateOf<MeshContact?>(null) }
+    disconnectCandidate?.let { contact ->
+        AlertDialog(
+            onDismissRequest = { disconnectCandidate = null },
+            title = { Text(stringResource(R.string.contact_disconnect_title)) },
+            text = { Text(stringResource(R.string.contact_disconnect_confirm, contact.callsign)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDisconnect(contact.id)
+                    disconnectCandidate = null
+                }) { Text(stringResource(R.string.contact_disconnect_action)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { disconnectCandidate = null }) { Text(stringResource(R.string.action_no)) }
+            },
+        )
+    }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -944,8 +1367,18 @@ private fun DevicesScreen(
                             Text("${contact.callsign} · $label", fontWeight = FontWeight.Bold)
                             Text(contact.sas, color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
                         }
+                        Text(stringResource(R.string.radio_contact_channel, radioChannelLabel(contact.radioChannel)), color = TacticalGreen, fontSize = 11.sp)
                         Text(stringResource(R.string.nodes_last_seen_label, formatTime(contact.lastSeenEpochMs)), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 11.sp)
                         Text(stringResource(if (state.activeLinks > 0) R.string.contact_link_available else R.string.contact_link_waiting), color = androidx.compose.ui.graphics.Color.LightGray, fontSize = 11.sp)
+                        OutlinedButton(
+                            onClick = { disconnectCandidate = contact },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = AlertRed),
+                        ) {
+                            Icon(Icons.Default.Delete, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.contact_disconnect_action))
+                        }
                     }
                 }
             }

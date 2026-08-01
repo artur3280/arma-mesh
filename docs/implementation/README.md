@@ -20,6 +20,7 @@ mesh-core; не завершённый security-reviewed MVP и не product-rea
 | `ANDROID-UI-001` | `NFR-UX-01`, UX sections 3–9 (partial) | Compose onboarding, network diagnostics, empty chat and trusted-device surfaces with 48dp actions and non-color text status | `:app:assembleDebug`, `:app:lintDebug` |
 | `ANDROID-BUILD-001` | `NFR-COMP-01` (build evidence) | Android application pins `minSdk=29`, `compileSdk/targetSdk=36`; debug APK is produced and signature-verified | `build/apk/tactical-mesh-debug.apk`, `SHA256SUMS` |
 | `ANDROID-ALERT-001` | `FR-ALERT-01…03`, `AC-09` | Ukrainian quick-alert presets, per-recipient encrypted `ALERT`, explicit `ALERT_ACK`, system-sound categories and accepted/not-accepted UI | `AlertModelsTest`, `alert-screen-evidence-0.2.0.md` |
+| `ANDROID-STEALTH-001` | `FR-STEALTH-01…04`, `AC-10` | Operator stealth profiles: quiet UI hardening, trusted-only pairing gate, passive radio/relay stop and quick-alert wake window | `StealthModelsTest`, `stealth-mode-evidence-0.2.2.md` |
 | `ANDROID-PERM-001` | `FR-DISC-01`, UX section 5 | Runtime permissions для Bluetooth/Wi-Fi/location по API level и отдельный camera flow | build/lint; device acceptance pending |
 | `ANDROID-PAIR-001` | `FR-PAIR-01`, AC-02 (частично) | Show QR, camera QR scanner, Nearby discovery и двухстороннее SAS-подтверждение | two-device acceptance pending |
 | `ANDROID-RADIO-001` | `FR-DISC-01`, ADR-0002 | Nearby `P2P_CLUSTER`: advertise/discover и reconnect известных peers | OD-01 evidence pending |
@@ -72,6 +73,9 @@ artifact, подписанный стандартным debug key; он не я�
 
 Проверка экрана быстрых тревог 0.2.0:
 [`alert-screen-evidence-0.2.0.md`](alert-screen-evidence-0.2.0.md).
+
+Проверка режима стелс 0.2.2:
+[`stealth-mode-evidence-0.2.2.md`](stealth-mode-evidence-0.2.2.md).
 
 Фактический аудит product-ready gates:
 [`product-readiness-audit-0.1.2.md`](product-readiness-audit-0.1.2.md).

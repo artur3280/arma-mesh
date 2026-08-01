@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
@@ -183,6 +184,7 @@ private fun MeshHome(callsign: String) {
     }
 
     val incomingAlert = state.incomingAlert
+    SecureWindowEffect(enabled = state.stealthMode != StealthMode.OFF || tab == Tab.CHAT || showMyQr || incomingAlert != null)
     DisposableEffect(incomingAlert?.alertId) {
         val ringtone = incomingAlert?.sound?.takeUnless { it == AlertSoundType.SILENT }?.let { sound ->
             val type = when (sound) {
@@ -268,9 +270,10 @@ private fun MeshHome(callsign: String) {
                     Text(
                         stringResource(
                             when {
-                                state.activeLinks > 0 -> R.string.network_connected
-                                state.transportHealthy -> R.string.network_searching
-                                else -> R.string.network_degraded
+                        state.activeLinks > 0 -> R.string.network_connected
+                        state.stealthMode == StealthMode.PASSIVE && !state.stealthWakeActive -> R.string.stealth_passive_short
+                        state.transportHealthy -> R.string.network_searching
+                        else -> R.string.network_degraded
                             }
                         ),
                         color = if (state.activeLinks > 0) TacticalGreen else Amber,
@@ -294,6 +297,8 @@ private fun MeshHome(callsign: String) {
                     state,
                     onRequestPermissions = { radioPermissionLauncher.launch(radioPermissions) },
                     onRelayChange = runtime::setRelayEnabled,
+                    onStealthModeChange = runtime::setStealthMode,
+                    onOpenStealthWindow = runtime::openManualStealthWindow,
                 )
                 Tab.ALERTS -> AlertsScreen(
                     state = state,
@@ -343,7 +348,13 @@ private fun MeshHome(callsign: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NetworkScreen(state: MeshUiState, onRequestPermissions: () -> Unit, onRelayChange: (Boolean) -> Unit) {
+private fun NetworkScreen(
+    state: MeshUiState,
+    onRequestPermissions: () -> Unit,
+    onRelayChange: (Boolean) -> Unit,
+    onStealthModeChange: (StealthMode) -> Unit,
+    onOpenStealthWindow: () -> Unit,
+) {
     val trustedContacts = state.contacts.count { it.trusted }
     val queued = state.conversations.values.flatten().count { it.state == DeliveryState.QUEUED || it.state == DeliveryState.IN_TRANSIT }
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -363,11 +374,19 @@ private fun NetworkScreen(state: MeshUiState, onRequestPermissions: () -> Unit, 
                 stringResource(R.string.network_transport_title),
                 when {
                     state.activeLinks > 0 -> stringResource(R.string.network_transport_connected)
+                    state.stealthMode == StealthMode.PASSIVE && !state.stealthWakeActive -> stringResource(R.string.stealth_passive_transport)
                     state.transportHealthy -> stringResource(R.string.network_transport_ready)
                     else -> stringResource(R.string.network_transport_offline)
                 },
                 if (state.activeLinks > 0) TacticalGreen else Amber,
                 Icons.Default.Send
+            )
+        }
+        item {
+            StealthCard(
+                state = state,
+                onModeChange = onStealthModeChange,
+                onOpenWindow = onOpenStealthWindow,
             )
         }
         item {
@@ -378,7 +397,11 @@ private fun NetworkScreen(state: MeshUiState, onRequestPermissions: () -> Unit, 
                         Text(stringResource(R.string.network_relay_title), fontWeight = FontWeight.Bold)
                         Text(stringResource(R.string.network_relay_live_detail, state.relayedFrames))
                     }
-                    Switch(checked = state.relayEnabled, onCheckedChange = onRelayChange)
+                    Switch(
+                        checked = state.relayEnabled,
+                        enabled = state.stealthMode != StealthMode.PASSIVE || state.stealthWakeActive,
+                        onCheckedChange = onRelayChange,
+                    )
                 }
             }
         }
@@ -391,6 +414,8 @@ private fun NetworkScreen(state: MeshUiState, onRequestPermissions: () -> Unit, 
                     Metric(stringResource(R.string.metric_discovered_label), state.discoveredPeers.toString())
                     Metric(stringResource(R.string.metric_known_discovered_label), state.knownDiscoveredPeers.toString())
                     Metric(stringResource(R.string.metric_trusted_contacts_label), trustedContacts.toString())
+                    Metric(stringResource(R.string.metric_stealth_label), stealthModeLabel(state.stealthMode))
+                    Metric(stringResource(R.string.metric_stealth_window_label), if (state.stealthWakeActive) stringResource(R.string.action_yes) else stringResource(R.string.action_no))
                     Metric(stringResource(R.string.metric_protocol_label), "v1")
                     Metric(stringResource(R.string.metric_last_event_label), state.lastTransportEvent)
                     Metric(stringResource(R.string.metric_queued_label), queued.toString())
@@ -404,6 +429,65 @@ private fun NetworkScreen(state: MeshUiState, onRequestPermissions: () -> Unit, 
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun StealthCard(
+    state: MeshUiState,
+    onModeChange: (StealthMode) -> Unit,
+    onOpenWindow: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(48.dp).background(Amber.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Warning, null, tint = Amber)
+                }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(stringResource(R.string.stealth_title), color = Amber, fontWeight = FontWeight.Bold)
+                    Text(state.stealthStatus, color = androidx.compose.ui.graphics.Color.LightGray)
+                }
+            }
+            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+                OutlinedTextField(
+                    value = stealthModeLabel(state.stealthMode),
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text(stringResource(R.string.stealth_mode_label)) },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+                    modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                )
+                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    StealthMode.entries.forEach { mode ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(stealthModeLabel(mode), fontWeight = FontWeight.Bold)
+                                    Text(stealthModeDescription(mode), fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.LightGray)
+                                }
+                            },
+                            onClick = { onModeChange(mode); expanded = false },
+                        )
+                    }
+                }
+            }
+            if (state.stealthMode == StealthMode.PASSIVE) {
+                Button(
+                    onClick = onOpenWindow,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Amber, contentColor = Night),
+                ) {
+                    Text(stringResource(if (state.stealthWakeActive) R.string.stealth_window_active else R.string.stealth_open_window))
+                }
+            }
+            Text(stringResource(R.string.stealth_limit_note), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
         }
     }
 }
@@ -652,6 +736,22 @@ private fun alertSoundLabel(type: AlertSoundType): String = stringResource(when 
 })
 
 @Composable
+private fun stealthModeLabel(mode: StealthMode): String = stringResource(when (mode) {
+    StealthMode.OFF -> R.string.stealth_mode_off
+    StealthMode.QUIET -> R.string.stealth_mode_quiet
+    StealthMode.TRUSTED_ONLY -> R.string.stealth_mode_trusted_only
+    StealthMode.PASSIVE -> R.string.stealth_mode_passive
+})
+
+@Composable
+private fun stealthModeDescription(mode: StealthMode): String = stringResource(when (mode) {
+    StealthMode.OFF -> R.string.stealth_mode_off_desc
+    StealthMode.QUIET -> R.string.stealth_mode_quiet_desc
+    StealthMode.TRUSTED_ONLY -> R.string.stealth_mode_trusted_only_desc
+    StealthMode.PASSIVE -> R.string.stealth_mode_passive_desc
+})
+
+@Composable
 @OptIn(ExperimentalMaterial3Api::class)
 private fun ChatScreen(
     state: MeshUiState,
@@ -788,6 +888,7 @@ private fun DevicesScreen(
     onScanQr: () -> Unit,
 ) {
     val contacts = state.contacts
+    val pairingAllowed = state.stealthMode == StealthMode.OFF || state.stealthMode == StealthMode.QUIET
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -798,17 +899,20 @@ private fun DevicesScreen(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Button(onClick = onOpenMyQr, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+            Button(onClick = onOpenMyQr, enabled = pairingAllowed, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
                 Icon(Icons.Default.Share, null)
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.nodes_my_qr))
             }
             Spacer(Modifier.width(12.dp))
-            Button(onClick = onScanQr, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+            Button(onClick = onScanQr, enabled = pairingAllowed, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
                 Icon(Icons.Default.Add, null)
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.nodes_scan))
             }
+        }
+        if (!pairingAllowed) {
+            Text(stringResource(R.string.stealth_pairing_blocked), color = Amber, fontSize = 12.sp)
         }
         OutlinedTextField(
             value = scanPayload,
@@ -821,7 +925,7 @@ private fun DevicesScreen(
         Button(
             onClick = { onApplyPairing(scanPayload) },
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            enabled = scanPayload.isNotBlank()
+            enabled = pairingAllowed && scanPayload.isNotBlank()
         ) {
             Icon(Icons.Default.Add, null)
             Spacer(Modifier.width(6.dp))
@@ -851,11 +955,6 @@ private fun DevicesScreen(
 
 @Composable
 private fun QrDialog(payload: String, onDismiss: () -> Unit) {
-    val activity = LocalActivity.current
-    DisposableEffect(activity) {
-        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-    }
     val bitmap = remember(payload) { rememberQrBitmap(payload) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -872,6 +971,17 @@ private fun QrDialog(payload: String, onDismiss: () -> Unit) {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
         }
     )
+}
+
+@Composable
+private fun SecureWindowEffect(enabled: Boolean) {
+    val activity = LocalActivity.current
+    DisposableEffect(activity, enabled) {
+        if (enabled) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            if (enabled) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
 }
 
 @Composable

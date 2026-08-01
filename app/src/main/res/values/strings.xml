@@ -60,6 +60,8 @@
     <string name="action_scan">Сканувати</string>
     <string name="action_apply">Застосувати</string>
     <string name="action_close">Закрити</string>
+    <string name="action_yes">Так</string>
+    <string name="action_no">Ні</string>
 
     <string name="network_transport_title">ТРАНСПОРТ</string>
     <string name="network_transport_detail">Очікує Nearby Adapter</string>
@@ -76,6 +78,25 @@
     <string name="metric_protocol_label">Протокол</string>
     <string name="metric_last_event_label">Остання transport-подія</string>
     <string name="diagnostics_note">Діагностика не містить повідомлень, ключів, повних DeviceID або графу контактів.</string>
+    <string name="metric_stealth_label">Режим стелс</string>
+    <string name="metric_stealth_window_label">Вікно зв’язку</string>
+
+    <string name="stealth_title">СТЕЛС</string>
+    <string name="stealth_mode_label">Режим</string>
+    <string name="stealth_mode_off">Вимкнено</string>
+    <string name="stealth_mode_quiet">Тихий вузол</string>
+    <string name="stealth_mode_trusted_only">Тільки довірені</string>
+    <string name="stealth_mode_passive">Пасивний</string>
+    <string name="stealth_mode_off_desc">Повний пошук, оголошення, pairing і relay.</string>
+    <string name="stealth_mode_quiet_desc">Екран захищено, чутливий контент не виводиться назовні.</string>
+    <string name="stealth_mode_trusted_only_desc">Нові QR-пари заблоковані, працюють лише довірені вузли.</string>
+    <string name="stealth_mode_passive_desc">Пошук, оголошення і relay зупинені до ручного або тривожного вікна.</string>
+    <string name="stealth_passive_short">СТЕЛС</string>
+    <string name="stealth_passive_transport">Пасивний стелс: локальна радіоактивність зупинена</string>
+    <string name="stealth_open_window">ВІДКРИТИ ВІКНО ЗВ’ЯЗКУ 60 С</string>
+    <string name="stealth_window_active">ВІКНО ЗВ’ЯЗКУ АКТИВНЕ</string>
+    <string name="stealth_limit_note">Стелс зменшує видимість застосунку та радіоактивність, але не гарантує невидимість в ефірі або захист від радіопеленгації.</string>
+    <string name="stealth_pairing_blocked">Нові QR-пари заблоковані поточним режимом стелс.</string>
 
     <string name="chat_empty_title">Немає довірених контактів</string>
     <string name="chat_empty_hint">Виконайте взаємне QR-з’єднання, щоб розпочати захищений чат.</string>

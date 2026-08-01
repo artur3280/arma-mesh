@@ -7,7 +7,8 @@
 > Статус: реализованы host-side mesh-core и Android working prototype:
 > украинский Compose UI, runtime permissions, camera QR pairing, Nearby
 > Connections `P2P_CLUSTER`, зашифрованный direct/relay chat и локальное
-> Keystore-backed хранилище. Signal/SQLCipher adapters и полевые,
+> Keystore-backed хранилище, быстрые тревоги и операторский режим стелс.
+> Signal/SQLCipher adapters и полевые,
 > security/release-проверки ещё не завершены; точная
 > матрица покрытия находится в
 > [`docs/implementation/README.md`](docs/implementation/README.md).
@@ -113,7 +114,7 @@ Codex-агент использует эти project-local skills при раб�
 
 `Android + mesh-core working prototype / physical-device and security gates pending`.
 
-Последний стендовый APK: `build/apk/tactical-mesh-debug-0.2.1.apk`.
+Последний стендовый APK: `build/apk/tactical-mesh-debug-0.2.2.apk`.
 Результаты QR/Nearby проверки и product-readiness audit находятся в
 `docs/implementation/`.
 

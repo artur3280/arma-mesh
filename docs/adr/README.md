@@ -11,6 +11,7 @@ ADR фиксируют причины значимых решений TACTICAL M
 | [0003](0003-libsignal-endpoint-encryption.md) | libsignal для endpoint encryption | Accepted with P0 spike | 2026-07-31 |
 | [0004](0004-application-layer-store-forward.md) | Application-layer store-and-forward | Accepted | 2026-07-31 |
 | [0005](0005-separate-session-and-envelope-keys.md) | Раздельные session и envelope keys | Accepted | 2026-07-31 |
+| [0006](0006-operator-stealth-mode.md) | Operator stealth mode | Accepted | 2026-08-01 |
 
 Статусы: `Proposed`, `Accepted`, `Rejected`, `Deprecated`, `Superseded`.
 

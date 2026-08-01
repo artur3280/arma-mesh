@@ -53,6 +53,15 @@ Android-устройств в условиях отсутствия или на�
 - `FR-ALERT-03`: отправитель видит по каждому адресату последнего запуска
   подтверждённый (`Прийняв`) или неподтверждённый статус без зависимости только
   от цвета.
+- `FR-STEALTH-01`: оператор может выбрать профиль стелс: `OFF`, `QUIET`,
+  `TRUSTED_ONLY` или `PASSIVE`; UI показывает активный профиль и его влияние на
+  radio/link/relay состояние.
+- `FR-STEALTH-02`: `TRUSTED_ONLY` и `PASSIVE` блокируют создание новых trusted
+  contacts через QR/pairing, но не удаляют существующие trusted contacts.
+- `FR-STEALTH-03`: `PASSIVE` останавливает discovery, advertising и relay до
+  ручного окна связи или отправки quick alert.
+- `FR-STEALTH-04`: quick alert из `PASSIVE` открывает короткое окно связи для
+  доставки trusted recipients и затем возвращается к passive policy.
 - `FR-RELAY-01`: envelope может пройти минимум через два приложения-реле.
 - `FR-RELAY-02`: реле выполняет дедупликацию, decrement hop limit, store,
   retry, forward и удаление по receipt/expiry.
@@ -134,6 +143,15 @@ Given A и B являются trusted contacts и имеют активный л
 воспроизводит локальный системный звук выбранной категории и показывает действие
 `Прийняв`. До действия статус B у A остаётся `Не прийняв`; после действия B
 отправляет acknowledgement, и статус меняется на `Прийняв`.
+
+### AC-10. Stealth profiles
+
+Given устройство имеет разрешения radio, when оператор выбирает профиль стелс,
+then UI показывает активный профиль, а runtime применяет соответствующую policy:
+`OFF` разрешает штатные discovery/advertising/pairing/relay, `QUIET` оставляет
+mesh активным с защищённым экраном, `TRUSTED_ONLY` блокирует новые pairing
+proposals, `PASSIVE` останавливает discovery/advertising/relay до ручного окна
+связи или quick alert wake.
 
 ### AC-06. Loop control
 

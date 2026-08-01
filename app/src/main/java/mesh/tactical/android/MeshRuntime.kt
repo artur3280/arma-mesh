@@ -52,6 +52,8 @@ private const val PREFS_MESSAGES = "messages_v2"
 private const val PREFS_CONTACT_KEYS = "contact_keys_v2"
 private const val PREFS_ALERT_PRESETS = "alert_presets_v1"
 private const val PREFS_SENT_ALERTS = "sent_alerts_v1"
+private const val PREFS_STEALTH_MODE = "stealth_mode_v1"
+private const val PREFS_RELAY_ENABLED = "relay_enabled_v1"
 private const val PREFS_PAIR_KEY = "pair_key"
 private const val SERVICE_ID = "mesh.tactical.android.nearby.v1"
 private const val PROTOCOL_VERSION = "tm-nearby-v1"
@@ -107,6 +109,9 @@ data class MeshUiState(
     val knownDiscoveredPeers: Int = 0,
     val relayEnabled: Boolean = true,
     val relayedFrames: Int = 0,
+    val stealthMode: StealthMode = StealthMode.OFF,
+    val stealthWakeActive: Boolean = false,
+    val stealthStatus: String = "Стелс вимкнено",
     val lastTransportEvent: String = "init",
     val error: String? = null,
 )
@@ -157,6 +162,12 @@ class MeshRuntime(context: Context, private val callsign: String) {
     private val seenFrames = ConcurrentHashMap.newKeySet<String>()
     private val contactKeys = ConcurrentHashMap<String, String>()
     private val pendingKeys = ConcurrentHashMap<String, String>()
+    @Volatile private var permissionsGranted = false
+    @Volatile private var operatorRelayEnabled = prefs.getBoolean(PREFS_RELAY_ENABLED, true)
+    @Volatile private var stealthMode = runCatching {
+        StealthMode.valueOf(prefs.getString(PREFS_STEALTH_MODE, StealthMode.OFF.name) ?: StealthMode.OFF.name)
+    }.getOrDefault(StealthMode.OFF)
+    @Volatile private var stealthWakeUntilEpochMs = 0L
     @Volatile private var scannedPeer: PairingQrData? = null
     @Volatile private var advertisingActive = false
     @Volatile private var discoveryActive = false
@@ -172,11 +183,29 @@ class MeshRuntime(context: Context, private val callsign: String) {
     }
 
     fun setPermissionsGranted(granted: Boolean) {
+        permissionsGranted = granted
         _state.update { it.copy(permissionsGranted = granted) }
-        if (granted) startRadio() else stopRadio("Потрібні дозволи Bluetooth, Wi-Fi та геолокації")
+        applyRadioPolicy()
     }
 
-    private fun startRadio() {
+    private fun activePolicy(): StealthPolicy =
+        stealthPolicy(stealthMode, operatorRelayEnabled, System.currentTimeMillis() < stealthWakeUntilEpochMs)
+
+    private fun applyRadioPolicy() {
+        val policy = activePolicy()
+        publishStealth(policy)
+        if (!permissionsGranted) {
+            stopRadio("Потрібні дозволи Bluetooth, Wi-Fi та геолокації")
+            return
+        }
+        if (!policy.advertisingAllowed && !policy.discoveryAllowed) {
+            stopRadio("Пасивний стелс: радіоактивність зупинена")
+            return
+        }
+        startRadio(policy)
+    }
+
+    private fun startRadio(policy: StealthPolicy = activePolicy()) {
         if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(appContext) != ConnectionResult.SUCCESS) {
             stopRadio("Сервіси Google Play недоступні або потребують оновлення")
             return
@@ -188,16 +217,22 @@ class MeshRuntime(context: Context, private val callsign: String) {
         discoveryActive = false
         val advertising = AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
         val discovery = DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
-        client.startAdvertising(discoveryToken, SERVICE_ID, lifecycle, advertising)
-            .addOnSuccessListener { advertisingActive = true; updateRadioState() }
-            .addOnFailureListener { advertisingActive = false; fail("Не вдалося увімкнути оголошення", it) }
-        client.startDiscovery(SERVICE_ID, discoveryCallback, discovery)
-            .addOnSuccessListener { discoveryActive = true; updateRadioState() }
-            .addOnFailureListener { discoveryActive = false; fail("Не вдалося запустити пошук вузлів", it) }
+        if (policy.advertisingAllowed) {
+            client.startAdvertising(discoveryToken, SERVICE_ID, lifecycle, advertising)
+                .addOnSuccessListener { advertisingActive = true; updateRadioState() }
+                .addOnFailureListener { advertisingActive = false; fail("Не вдалося увімкнути оголошення", it) }
+        }
+        if (policy.discoveryAllowed) {
+            client.startDiscovery(SERVICE_ID, discoveryCallback, discovery)
+                .addOnSuccessListener { discoveryActive = true; updateRadioState() }
+                .addOnFailureListener { discoveryActive = false; fail("Не вдалося запустити пошук вузлів", it) }
+        }
+        updateRadioState()
     }
 
     private fun updateRadioState() {
-        val healthy = advertisingActive && discoveryActive
+        val policy = activePolicy()
+        val healthy = (!policy.advertisingAllowed || advertisingActive) && (!policy.discoveryAllowed || discoveryActive)
         _state.update { it.copy(transportHealthy = healthy, error = if (healthy) null else it.error) }
     }
 
@@ -209,6 +244,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
         connectedEndpoints.toList().forEach(client::disconnectFromEndpoint)
         connectedEndpoints.clear()
         _state.update { it.copy(transportHealthy = false, activeLinks = 0, error = reason) }
+        publishStealth(activePolicy())
     }
 
     private val discoveryCallback = object : EndpointDiscoveryCallback() {
@@ -312,6 +348,9 @@ class MeshRuntime(context: Context, private val callsign: String) {
                     contacts[remoteId] = existing.copy(lastSeenEpochMs = System.currentTimeMillis())
                     persist()
                     publishState()
+                } else if (!activePolicy().newPairingAllowed) {
+                    client.disconnectFromEndpoint(endpointId)
+                    fail("Стелс блокує нове парування", event = "stealth-pairing-blocked")
                 } else {
                     pendingKeys[remoteId] = if (expected?.deviceId == remoteId) expected.pairKey else pairKey
                     _state.update {
@@ -342,7 +381,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
             sendJson(endpointId, JSONObject().apply {
                 put("type", "ACK"); put("messageId", messageId); put("from", deviceId); put("to", from); put("hops", 8)
             })
-        } else if (_state.value.relayEnabled) {
+        } else if (activePolicy().relayAllowed) {
             hops -= 1
             json.put("hops", hops)
             forwardExcept(endpointId, json)
@@ -357,7 +396,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
         if (to == deviceId) {
             val contactId = pendingAcks.remove(messageId) ?: return
             updateMessage(contactId, messageId, DeliveryState.DELIVERED)
-        } else if (_state.value.relayEnabled && json.optInt("hops", 0) > 0) {
+        } else if (activePolicy().relayAllowed && json.optInt("hops", 0) > 0) {
             json.put("hops", json.optInt("hops") - 1)
             forwardExcept(endpointId, json)
             _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
@@ -386,7 +425,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
                 icon = icon,
                 sound = sound,
             )) }
-        } else if (_state.value.relayEnabled) {
+        } else if (activePolicy().relayAllowed) {
             hops -= 1
             json.put("hops", hops)
             forwardExcept(endpointId, json)
@@ -404,7 +443,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
             val stored = sentAlerts[sentAlertId] ?: return
             if (contacts[contactId]?.trusted != true || stored.recipients.none { it.contactId == contactId }) return
             updateAlertRecipient(sentAlertId, contactId, AlertReceiptState.ACCEPTED)
-        } else if (_state.value.relayEnabled && json.optInt("hops", 0) > 0) {
+        } else if (activePolicy().relayAllowed && json.optInt("hops", 0) > 0) {
             json.put("hops", json.optInt("hops") - 1)
             forwardExcept(endpointId, json)
             _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
@@ -448,6 +487,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
         val preset = alertPresets[presetId] ?: return false
         val recipients = resolveAlertRecipients(preset, contacts.values)
         if (recipients.isEmpty()) return false
+        openEmergencyWakeIfNeeded()
         val sentId = UUID.randomUUID().toString()
         sentAlerts[sentId] = SentAlert(
             sentId, preset.id, preset.name, System.currentTimeMillis(),
@@ -468,10 +508,17 @@ class MeshRuntime(context: Context, private val callsign: String) {
                 put("nonce", encrypted.first); put("ciphertext", encrypted.second); put("hops", 8)
             }
             pendingAlertAcks[messageId] = sentId to contact.id
-            deviceToEndpoint[contact.id]?.let { sendJson(it, frame) } ?: forwardExcept(null, frame)
+            routeFrame(contact.id, frame)
             scope.launch {
-                delay(DELIVERY_TIMEOUT_MS)
-                if (pendingAlertAcks.containsKey(messageId)) updateAlertRecipient(sentId, contact.id, AlertReceiptState.NOT_ACCEPTED)
+                val deadline = System.currentTimeMillis() + DELIVERY_TIMEOUT_MS
+                delay(1_500L)
+                while (pendingAlertAcks.containsKey(messageId) && System.currentTimeMillis() < deadline) {
+                    routeFrame(contact.id, frame)
+                    delay(2_000L)
+                }
+                if (pendingAlertAcks.containsKey(messageId)) {
+                    updateAlertRecipient(sentId, contact.id, AlertReceiptState.NOT_ACCEPTED)
+                }
             }
         }
         persist(); publishState()
@@ -484,6 +531,7 @@ class MeshRuntime(context: Context, private val callsign: String) {
     }
 
     fun requestOwnPairingPayload(): String {
+        if (!activePolicy().newPairingAllowed) return ""
         return PairingQrCodec.encode(PairingQrData(
             deviceId = deviceId,
             callsign = callsign,
@@ -494,6 +542,10 @@ class MeshRuntime(context: Context, private val callsign: String) {
     }
 
     fun proposePairing(raw: String): PendingPairingProposal? {
+        if (!activePolicy().newPairingAllowed) {
+            _state.update { it.copy(error = "Стелс блокує нове парування") }
+            return null
+        }
         val parsed = parseQr(raw) ?: return null
         scannedPeer = parsed
         discovered[parsed.discoveryToken]?.let { endpointId ->
@@ -528,7 +580,40 @@ class MeshRuntime(context: Context, private val callsign: String) {
     }
 
     fun setRelayEnabled(enabled: Boolean) {
-        _state.update { it.copy(relayEnabled = enabled) }
+        operatorRelayEnabled = enabled
+        prefs.edit().putBoolean(PREFS_RELAY_ENABLED, enabled).apply()
+        publishStealth(activePolicy())
+        publishState()
+    }
+
+    fun setStealthMode(mode: StealthMode) {
+        stealthMode = mode
+        if (mode != StealthMode.PASSIVE) stealthWakeUntilEpochMs = 0L
+        prefs.edit().putString(PREFS_STEALTH_MODE, mode.name).apply()
+        applyRadioPolicy()
+        publishState()
+    }
+
+    fun openManualStealthWindow() {
+        stealthWakeUntilEpochMs = System.currentTimeMillis() + activePolicy().emergencyWakeDurationMs
+        applyRadioPolicy()
+        scope.launch {
+            delay(activePolicy().emergencyWakeDurationMs + 250L)
+            applyRadioPolicy()
+            publishState()
+        }
+    }
+
+    private fun openEmergencyWakeIfNeeded() {
+        if (!shouldOpenEmergencyWake(stealthMode)) return
+        stealthWakeUntilEpochMs = System.currentTimeMillis() + activePolicy().emergencyWakeDurationMs
+        applyRadioPolicy()
+        _state.update { it.copy(lastTransportEvent = "stealth-alert-wake") }
+        scope.launch {
+            delay(activePolicy().emergencyWakeDurationMs + 250L)
+            applyRadioPolicy()
+            publishState()
+        }
     }
 
     fun sendMessage(contactId: String, body: String) {
@@ -554,6 +639,10 @@ class MeshRuntime(context: Context, private val callsign: String) {
     private fun sendJson(endpointId: String, json: JSONObject) {
         client.sendPayload(endpointId, Payload.fromBytes(json.toString().toByteArray(Charsets.UTF_8)))
             .addOnFailureListener { fail("Помилка передачі Nearby", it) }
+    }
+
+    private fun routeFrame(contactId: String, frame: JSONObject) {
+        deviceToEndpoint[contactId]?.let { sendJson(it, frame) } ?: forwardExcept(null, frame)
     }
 
     private fun forwardExcept(excluded: String?, json: JSONObject) {
@@ -605,6 +694,27 @@ class MeshRuntime(context: Context, private val callsign: String) {
             knownDiscoveredPeers = discovered.keys.count { token -> contacts.values.any { it.trusted && it.address == token } },
             endpoint = "Nearby • ${connectedEndpoints.size} link(s)",
         ) }
+        publishStealth(activePolicy())
+    }
+
+    private fun publishStealth(policy: StealthPolicy) {
+        _state.update { current -> current.copy(
+            relayEnabled = policy.relayAllowed,
+            stealthMode = policy.mode,
+            stealthWakeActive = policy.emergencyWakeActive,
+            stealthStatus = stealthStatus(policy),
+        ) }
+    }
+
+    private fun stealthStatus(policy: StealthPolicy): String = when (policy.mode) {
+        StealthMode.OFF -> "Стелс вимкнено"
+        StealthMode.QUIET -> "Тихий режим: екран і сповіщення без чутливих даних"
+        StealthMode.TRUSTED_ONLY -> "Тільки довірені: нове парування заблоковано"
+        StealthMode.PASSIVE -> if (policy.emergencyWakeActive) {
+            "Пасивний стелс: тимчасове вікно звʼязку активне"
+        } else {
+            "Пасивний стелс: пошук, оголошення і relay зупинені"
+        }
     }
 
     private fun persist() {

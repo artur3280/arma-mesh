@@ -61,6 +61,7 @@ battery, process death и no-internet acceptance выполняются на ф�
 | `FR-DISC-01` | SP-01; simultaneous advertise/discover physical-device evidence |
 | `FR-MSG-01` | AC-03; session test vectors + direct physical-device E2E |
 | `FR-ALERT-01…03` | AC-09; preset persistence + two-device alert/explicit acknowledgement E2E |
+| `FR-STEALTH-01…04` | AC-10; policy unit tests, emulator UI smoke, physical radio/battery evidence before product-ready |
 | `FR-RELAY-01` | AC-04; adjacency-backed A–R1–R2–B run |
 | `FR-RELAY-02` | AC-05, AC-06, AC-07; restart/cycle/expiry/cleanup tests |
 | `FR-ACK-01` | AC-07; forged/late/duplicate receipt tests |

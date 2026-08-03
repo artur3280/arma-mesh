@@ -32,7 +32,9 @@ router и не описывает приложение-реле, которое 
 MVP использует вариант 3: immutable encrypted origin envelope, mutable per-hop
 frame, default initial hop limit 8, durable persist-before-forward,
 dedup/tombstones, bounded retry/quota и end-to-end receipt. Link ACK и delivery
-receipt являются разными событиями.
+receipt являются разными событиями. Android prototype normalizes retry priority
+through traffic classes: `CONTROL`, `ALERT`, `COMMAND_VOICE`, `VOICE`, `TEXT`;
+точные production thresholds остаются зависимыми от `OD-04`.
 
 Application relay не расшифровывает payload, но видит минимальные routing
 metadata. External Wi-Fi/IP router вне приложения только передаёт IP packets и

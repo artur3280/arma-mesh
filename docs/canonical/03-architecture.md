@@ -64,7 +64,8 @@ Domain не зависит от Android, Room, Nearby или libsignal.
   ранжирует соседние links по connected/trust/freshness/delivery history/
   battery/traffic priority без LLM и без глобальной topology database;
 - `ReceiptProcessor` — проверка receipt и queue cleanup;
-- `RetryScheduler` — retry/backoff с учётом lifecycle и battery;
+- `RetryScheduler` — единая retry/backoff policy для chat, alert, radio voice и
+  control frames с bounded window/attempts и traffic-class priority;
 - `QuotaManager` — лимиты storage/peer/rate.
 
 ### Transport
@@ -218,6 +219,13 @@ contact и не должен отображаться как доступный 
 - Persist-before-forward: link-level ACK означает только durable acceptance
   следующим узлом.
 - Room transactions атомарно меняют queue state и dedup record.
+- Android prototype использует общий `MeshQueueRetryPolicy`: `CONTROL` идёт
+  перед `ALERT`, затем `COMMAND_VOICE`, `VOICE` и `TEXT`; chat сохраняет
+  минутное окно пользовательской повторной отправки, voice имеет более короткое
+  bounded window, а control revoke retry остаётся pending до подтверждения или
+  следующего окна связи.
+- Relay path вызывает общий helper для decrement `hops`, dedup и запрета
+  пересылки frame после достижения `remainingHops <= 0`.
 - Coroutines привязаны к application/service lifecycle, не к Compose screen.
 - WorkManager допустим для housekeeping, но не считается гарантией real-time
   radio relay.

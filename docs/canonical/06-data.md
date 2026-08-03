@@ -85,7 +85,8 @@ Key ID, public/reference to protected private record, type, createdAt, state
 - max payload/frame size;
 - max attempts и bounded retry interval;
 - max local retention независимо от sender clock;
-- приоритет own > trusted recipient > generic relay;
+- приоритет traffic classes `CONTROL` > `ALERT` > `COMMAND_VOICE` > `VOICE` >
+  `TEXT`, затем local-origin/trusted-recipient/generic-relay policy;
 - eviction только с audit reason, без plaintext logging.
 
 При заполнении queue UI показывает degraded state. Drop/eviction не маскируется

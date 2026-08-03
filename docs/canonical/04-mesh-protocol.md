@@ -170,6 +170,10 @@ trade-off принят для MVP.
   хранения, а также sender `expiresAfterMs` в пределах локального cap.
 - Backoff имеет jitter и верхнюю границу; появление нового eligible peer может
   инициировать ранний retry.
+- Traffic-class priority применяется до выбора retry/forward порядка:
+  `CONTROL` > `ALERT` > `COMMAND_VOICE` > `VOICE` > `TEXT`. Это не меняет
+  end-to-end receipt semantics: retry exhaustion остаётся failure/pending state,
+  а не `Delivered`.
 - Точные duration/queue limits задаются benchmark `OD-04`, затем фиксируются в
   policy constants и тестах.
 

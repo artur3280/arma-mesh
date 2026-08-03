@@ -62,9 +62,6 @@ private const val SERVICE_ID = "mesh.tactical.android.nearby.v1"
 private const val PROTOCOL_VERSION = "tm-nearby-v1"
 private const val MAX_MESSAGE_BYTES = 160_000
 private const val MAX_RADIO_AUDIO_BYTES = 80_000
-private const val DELIVERY_TIMEOUT_MS = 12_000L
-private const val DELIVERY_RETRY_WINDOW_MS = 60_000L
-private const val DELIVERY_RETRY_INTERVAL_MS = 1_000L
 private const val QR_VALIDITY_MS = 120_000L
 
 data class MeshContact(
@@ -137,7 +134,7 @@ data class MeshUiState(
     val relayEnabled: Boolean = true,
     val relayedFrames: Int = 0,
     val meshAiSummary: String = "Mesh AI: очікує локальних лінків",
-    val meshAiQueueSummary: String = "Черга: control > alerts > command voice > voice > text",
+    val meshAiQueueSummary: String = "Черга: порожня · порядок CONTROL > ALERT > COMMAND > VOICE > TEXT",
     val stealthMode: StealthMode = StealthMode.OFF,
     val stealthWakeActive: Boolean = false,
     val stealthStatus: String = "Стелс вимкнено",
@@ -449,10 +446,7 @@ class MeshRuntime(context: Context, callsign: String) {
             )
             notifier.notifyMessage(contact.callsign, parsed.body, parsed.attachment != null)
         } else if (activePolicy().relayAllowed) {
-            hops -= 1
-            json.put("hops", hops)
-            forwardExcept(endpointId, json)
-            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
+            relayFrame(endpointId, json, MeshTrafficClass.TEXT)
         }
     }
 
@@ -465,9 +459,7 @@ class MeshRuntime(context: Context, callsign: String) {
             recordDelivery(contactId, success = true)
             updateMessage(contactId, uiMessageId, DeliveryState.DELIVERED)
         } else if (activePolicy().relayAllowed && json.optInt("hops", 0) > 0) {
-            json.put("hops", json.optInt("hops") - 1)
-            forwardExcept(endpointId, json)
-            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
+            relayFrame(endpointId, json, MeshTrafficClass.CONTROL)
         }
     }
 
@@ -496,10 +488,7 @@ class MeshRuntime(context: Context, callsign: String) {
             _state.update { current -> current.copy(incomingAlert = incoming) }
             notifier.notifyAlert(incoming)
         } else if (activePolicy().relayAllowed) {
-            hops -= 1
-            json.put("hops", hops)
-            forwardExcept(endpointId, json)
-            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
+            relayFrame(endpointId, json, MeshTrafficClass.ALERT)
         }
     }
 
@@ -515,9 +504,7 @@ class MeshRuntime(context: Context, callsign: String) {
             recordDelivery(contactId, success = true)
             updateAlertRecipient(sentAlertId, contactId, AlertReceiptState.ACCEPTED)
         } else if (activePolicy().relayAllowed && json.optInt("hops", 0) > 0) {
-            json.put("hops", json.optInt("hops") - 1)
-            forwardExcept(endpointId, json)
-            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
+            relayFrame(endpointId, json, MeshTrafficClass.CONTROL)
         }
     }
 
@@ -555,12 +542,9 @@ class MeshRuntime(context: Context, callsign: String) {
                 put("to", from); put("sentRadioId", payload.optString("sentRadioId")); put("hops", 8)
             })
         } else if (activePolicy().relayAllowed) {
-            hops -= 1
-            json.put("hops", hops)
-            forwardExcept(endpointId, json, radioPriority(runCatching {
+            relayFrame(endpointId, json, radioPriority(runCatching {
                 RadioChannel.valueOf(json.optString("channel", RadioChannel.GLOBAL.name))
             }.getOrDefault(RadioChannel.GLOBAL)))
-            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
         }
     }
 
@@ -575,9 +559,7 @@ class MeshRuntime(context: Context, callsign: String) {
             recordDelivery(contactId, success = true)
             updateRadioRecipient(sentRadioId, contactId, RadioReceiptState.DELIVERED)
         } else if (activePolicy().relayAllowed && json.optInt("hops", 0) > 0) {
-            json.put("hops", json.optInt("hops") - 1)
-            forwardExcept(endpointId, json, MeshTrafficClass.VOICE)
-            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
+            relayFrame(endpointId, json, MeshTrafficClass.CONTROL)
         }
     }
 
@@ -602,8 +584,7 @@ class MeshRuntime(context: Context, callsign: String) {
             persist()
             publishState()
         } else if (activePolicy().relayAllowed && json.optInt("hops", 0) > 0) {
-            json.put("hops", json.optInt("hops") - 1)
-            forwardExcept(endpointId, json, MeshTrafficClass.CONTROL)
+            relayFrame(endpointId, json, MeshTrafficClass.CONTROL)
         }
     }
 
@@ -630,9 +611,7 @@ class MeshRuntime(context: Context, callsign: String) {
             mainHandler.postDelayed({ client.disconnectFromEndpoint(endpointId) }, 500L)
             _state.update { it.copy(lastTransportEvent = "contact-revoked-by-peer") }
         } else if (activePolicy().relayAllowed && json.optInt("hops", 0) > 0) {
-            json.put("hops", json.optInt("hops") - 1)
-            forwardExcept(endpointId, json, MeshTrafficClass.CONTROL)
-            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
+            relayFrame(endpointId, json, MeshTrafficClass.CONTROL)
         }
     }
 
@@ -649,9 +628,7 @@ class MeshRuntime(context: Context, callsign: String) {
             mainHandler.postDelayed({ client.disconnectFromEndpoint(endpointId) }, 300L)
             _state.update { it.copy(lastTransportEvent = "contact-revoke-ack") }
         } else if (activePolicy().relayAllowed && json.optInt("hops", 0) > 0) {
-            json.put("hops", json.optInt("hops") - 1)
-            forwardExcept(endpointId, json, MeshTrafficClass.CONTROL)
-            _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
+            relayFrame(endpointId, json, MeshTrafficClass.CONTROL)
         }
     }
 
@@ -714,17 +691,17 @@ class MeshRuntime(context: Context, callsign: String) {
             }
             pendingAlertAcks[messageId] = sentId to contact.id
             routeFrame(contact.id, frame, MeshTrafficClass.ALERT)
-            scope.launch {
-                val deadline = System.currentTimeMillis() + DELIVERY_RETRY_WINDOW_MS
-                delay(DELIVERY_RETRY_INTERVAL_MS)
-                while (pendingAlertAcks.containsKey(messageId) && System.currentTimeMillis() < deadline) {
-                    routeFrame(contact.id, frame, MeshTrafficClass.ALERT)
-                    delay(DELIVERY_RETRY_INTERVAL_MS)
-                }
-                if (pendingAlertAcks.containsKey(messageId)) {
+            schedulePendingDeliveryRetry(
+                frameId = messageId,
+                contactId = contact.id,
+                frame = frame,
+                trafficClass = MeshTrafficClass.ALERT,
+                isPending = { pendingAlertAcks.containsKey(messageId) },
+                onExpired = {
+                    if (pendingAlertAcks.remove(messageId) != null) recordDelivery(contact.id, success = false)
                     updateAlertRecipient(sentId, contact.id, AlertReceiptState.NOT_ACCEPTED)
-                }
-            }
+                },
+            )
         }
         _state.update { it.copy(lastTransportEvent = "alert-triggered:${preset.name.take(16)}") }
         persist(); publishState()
@@ -814,18 +791,19 @@ class MeshRuntime(context: Context, callsign: String) {
             }
             pendingRadioAcks[messageId] = sentRadioId to contact.id
             routeFrame(contact.id, frame, traffic)
-            scope.launch {
-                val deadline = System.currentTimeMillis() + DELIVERY_TIMEOUT_MS
-                delay(1_500L)
-                while (pendingRadioAcks.containsKey(messageId) && System.currentTimeMillis() < deadline) {
-                    routeFrame(contact.id, frame, traffic)
-                    delay(2_000L)
-                }
-                if (pendingRadioAcks.remove(messageId) != null) {
-                    recordDelivery(contact.id, success = false)
+            schedulePendingDeliveryRetry(
+                frameId = messageId,
+                contactId = contact.id,
+                frame = frame,
+                trafficClass = traffic,
+                isPending = { pendingRadioAcks.containsKey(messageId) },
+                onExpired = {
+                    if (pendingRadioAcks.remove(messageId) != null) {
+                        recordDelivery(contact.id, success = false)
+                    }
                     updateRadioRecipient(sentRadioId, contact.id, RadioReceiptState.NOT_DELIVERED)
-                }
-            }
+                },
+            )
         }
         persist()
         publishState()
@@ -972,7 +950,9 @@ class MeshRuntime(context: Context, callsign: String) {
             }
         }
         updateMessage(contactId, messageId, DeliveryState.QUEUED, null)
-        return transmitChatFrame(contactId, messageId, payload)
+        return transmitChatFrame(contactId, messageId, payload).also { transmitted ->
+            if (!transmitted) updateMessage(contactId, messageId, DeliveryState.FAILED, "Не вдалося підготувати encrypted payload.")
+        }
     }
 
     private fun sendChatPayload(
@@ -995,7 +975,9 @@ class MeshRuntime(context: Context, callsign: String) {
             ),
             contactId,
         )
-        return transmitChatFrame(contactId, uiMessageId, payload)
+        return transmitChatFrame(contactId, uiMessageId, payload).also { transmitted ->
+            if (!transmitted) updateMessage(contactId, uiMessageId, DeliveryState.FAILED, "Не вдалося підготувати encrypted payload.")
+        }
     }
 
     private fun transmitChatFrame(contactId: String, uiMessageId: String, payload: String): Boolean {
@@ -1009,18 +991,19 @@ class MeshRuntime(context: Context, callsign: String) {
         pendingAcks[frameId] = contactId to uiMessageId
         updateMessage(contactId, uiMessageId, DeliveryState.IN_TRANSIT)
         routeFrame(contactId, frame, MeshTrafficClass.TEXT)
-        scope.launch {
-            val deadline = System.currentTimeMillis() + DELIVERY_RETRY_WINDOW_MS
-            delay(DELIVERY_RETRY_INTERVAL_MS)
-            while (pendingAcks.containsKey(frameId) && System.currentTimeMillis() < deadline) {
-                routeFrame(contactId, frame, MeshTrafficClass.TEXT)
-                delay(DELIVERY_RETRY_INTERVAL_MS)
-            }
-            if (pendingAcks.remove(frameId) != null) {
-                recordDelivery(contactId, success = false)
+        schedulePendingDeliveryRetry(
+            frameId = frameId,
+            contactId = contactId,
+            frame = frame,
+            trafficClass = MeshTrafficClass.TEXT,
+            isPending = { pendingAcks.containsKey(frameId) },
+            onExpired = {
+                if (pendingAcks.remove(frameId) != null) {
+                    recordDelivery(contactId, success = false)
+                }
                 updateMessage(contactId, uiMessageId, DeliveryState.FAILED, "Не доставлено за 60 с. Натисніть повторну відправку.")
-            }
-        }
+            },
+        )
         return true
     }
 
@@ -1042,6 +1025,48 @@ class MeshRuntime(context: Context, callsign: String) {
         forwardExcept(null, frame, trafficClass)
     }
 
+    private fun relayFrame(excluded: String?, json: JSONObject, trafficClass: MeshTrafficClass): Boolean {
+        val messageId = json.optString("messageId")
+        val type = json.optString("type")
+        val remainingHops = json.optInt("hops", 0)
+        if (messageId.isBlank() || type.isBlank() || remainingHops <= 1) return false
+        if (!seenFrames.add("relay:$type:$messageId")) return false
+        val relayed = JSONObject(json.toString())
+        relayed.put("hops", remainingHops - 1)
+        forwardExcept(excluded, relayed, trafficClass)
+        _state.update { it.copy(relayedFrames = it.relayedFrames + 1) }
+        return true
+    }
+
+    private fun schedulePendingDeliveryRetry(
+        frameId: String,
+        contactId: String,
+        frame: JSONObject,
+        trafficClass: MeshTrafficClass,
+        isPending: () -> Boolean,
+        onExpired: () -> Unit,
+    ) {
+        val policy = meshQueueRetryPolicy(trafficClass)
+        val startedAtEpochMs = System.currentTimeMillis()
+        scope.launch {
+            var attemptCount = 1
+            delay(nextMeshQueueRetryDelayMs(policy, attemptCount))
+            while (
+                isPending() &&
+                attemptCount < policy.maxAttempts &&
+                System.currentTimeMillis() - startedAtEpochMs < policy.maxWindowMs
+            ) {
+                routeFrame(contactId, JSONObject(frame.toString()), trafficClass)
+                attemptCount += 1
+                delay(nextMeshQueueRetryDelayMs(policy, attemptCount))
+            }
+            if (isPending()) {
+                _state.update { it.copy(lastTransportEvent = "queue-expired:$frameId") }
+                onExpired()
+            }
+        }
+    }
+
     private fun sendContactRevoke(contactId: String) {
         val pending = pendingDisconnects[contactId] ?: return
         val payload = contactDisconnectPayload(pending.createdAtEpochMs)
@@ -1055,7 +1080,19 @@ class MeshRuntime(context: Context, callsign: String) {
             put("ciphertext", encrypted.second)
             put("hops", 8)
         }
-        forwardExcept(null, frame, MeshTrafficClass.CONTROL)
+        val frameId = frame.getString("messageId")
+        routeFrame(contactId, frame, MeshTrafficClass.CONTROL)
+        schedulePendingDeliveryRetry(
+            frameId = frameId,
+            contactId = contactId,
+            frame = frame,
+            trafficClass = MeshTrafficClass.CONTROL,
+            isPending = { pendingDisconnects.containsKey(contactId) },
+            onExpired = {
+                recordDelivery(contactId, success = false)
+                _state.update { it.copy(lastTransportEvent = "contact-revoke-queued") }
+            },
+        )
     }
 
     private fun flushPendingDisconnects() {
@@ -1221,10 +1258,18 @@ class MeshRuntime(context: Context, callsign: String) {
             knownDiscoveredPeers = discovered.keys.count { token -> contacts.values.any { it.trusted && it.address == token } },
             endpoint = "Nearby • ${connectedEndpoints.size} link(s)",
             meshAiSummary = meshAiSummary(),
-            meshAiQueueSummary = "Черга: ALERT ${MeshTrafficClass.ALERT.priority} > COMMAND ${MeshTrafficClass.COMMAND_VOICE.priority} > VOICE ${MeshTrafficClass.VOICE.priority} > TEXT ${MeshTrafficClass.TEXT.priority}",
+            meshAiQueueSummary = meshQueueSummary(queueSnapshot()),
         ) }
         publishStealth(activePolicy())
     }
+
+    private fun queueSnapshot(): MeshQueueSnapshot =
+        MeshQueueSnapshot(
+            textPending = pendingAcks.size,
+            alertPending = pendingAlertAcks.size,
+            voicePending = pendingRadioAcks.size,
+            controlPending = pendingDisconnects.size,
+        )
 
     private fun meshAiSummary(): String {
         val best = rankMeshLinks(linkSnapshots(null), System.currentTimeMillis(), MeshTrafficClass.TEXT).firstOrNull()

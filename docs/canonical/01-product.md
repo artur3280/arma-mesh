@@ -141,7 +141,9 @@ Android-устройств в условиях отсутствия или на�
   transport health, discovery и active links.
 - `FR-RELAY-01`: envelope может пройти минимум через два приложения-реле.
 - `FR-RELAY-02`: реле выполняет дедупликацию, decrement hop limit, store,
-  retry, forward и удаление по receipt/expiry.
+  retry, forward и удаление по receipt/expiry. Очередь использует общий
+  приоритет traffic classes: `CONTROL`, `ALERT`, `COMMAND_VOICE`, `VOICE`,
+  `TEXT`; timeout или eviction не переводят UI в ложный `Delivered`.
 - `FR-ACK-01`: статус `Delivered` появляется только после проверки
   end-to-end delivery receipt получателя.
 - `FR-OFF-01`: основной сценарий работает в airplane mode при вручную

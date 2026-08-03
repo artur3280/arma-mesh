@@ -4,11 +4,11 @@ import kotlin.math.max
 import kotlin.math.min
 
 enum class MeshTrafficClass(val priority: Int) {
-    ALERT(100),
-    COMMAND_VOICE(90),
-    VOICE(70),
-    TEXT(55),
-    CONTROL(40),
+    CONTROL(120),
+    ALERT(110),
+    COMMAND_VOICE(100),
+    VOICE(80),
+    TEXT(60),
 }
 
 data class MeshLinkSnapshot(

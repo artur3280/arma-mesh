@@ -33,6 +33,7 @@ mesh-core; не завершённый security-reviewed MVP и не product-rea
 | `ANDROID-CHAT-MEDIA-001` | `FR-MSG-03…05`, `FR-SIGNAL-01` | Ukrainian chat emoji chips, gallery image/photo capture with captions, bounded image payload codec, 60-second retry loop with manual retry action, approximate route distance hint and live header signal scale | `ChatPayloadModelsTest`, `radio-chat-alert-hardening-evidence-0.4.0.md` |
 | `ANDROID-ALERT-HARDEN-001` | `FR-ALERT-04` | Quick-alert repeat sends create fresh sent-alert state; incoming alert playback maximizes the selected system audio stream before playing ringtone/notification/alarm | `AlertModelsTest`, `radio-chat-alert-hardening-evidence-0.4.0.md` |
 | `ANDROID-NOTIFY-001` | `FR-NOTIF-01`, `FR-RADIO-05` | Local Android notification channels for incoming chat/alerts, Android 13+ notification permission readiness check, private lock-screen public notification, and radio PTT start/end tones through system `ToneGenerator` | `notifications-radio-tones-evidence-0.4.1.md` |
+| `ANDROID-QUEUE-001` | `FR-RELAY-02`, `FR-ACK-01`, `FR-MESHAI-01`, ADR-0004 | Shared Android queue/retry policy for chat, alert, radio and control frames; corrected traffic priority to `CONTROL > ALERT > COMMAND > VOICE > TEXT`, centralized retry scheduling, relay hop-limit/dedup helper and live pending queue summary | `MeshQueueModelsTest`, `queue-architecture-evidence-0.4.3.md` |
 | `ANDROID-PERM-001` | `FR-DISC-01`, UX section 5 | Runtime permissions для Bluetooth/Wi-Fi/location по API level и отдельный camera flow | build/lint; device acceptance pending |
 | `ANDROID-PAIR-001` | `FR-PAIR-01`, AC-02 (частично) | Show QR, camera QR scanner, Nearby discovery и двухстороннее SAS-подтверждение | two-device acceptance pending |
 | `ANDROID-RADIO-001` | `FR-DISC-01`, ADR-0002 | Nearby `P2P_CLUSTER`: advertise/discover и reconnect известных peers | OD-01 evidence pending |
@@ -130,6 +131,9 @@ artifact, подписанный стандартным debug key; он не я�
 
 Проверка маршрутизации гарнитуры для рации 0.4.2:
 [`radio-headset-routing-evidence-0.4.2.md`](radio-headset-routing-evidence-0.4.2.md).
+
+Проверка архитектуры очередей 0.4.3:
+[`queue-architecture-evidence-0.4.3.md`](queue-architecture-evidence-0.4.3.md).
 
 Фактический аудит product-ready gates:
 [`product-readiness-audit-0.1.2.md`](product-readiness-audit-0.1.2.md).

@@ -90,7 +90,7 @@ battery, process death и no-internet acceptance выполняются на ф�
 | `FR-CALLSIGN-03` | AC-13; inline UI smoke + encrypted profile update two-device evidence pending |
 | `FR-SIGNAL-01` | runtime state UI smoke + physical-device link/discovery transition evidence pending |
 | `FR-RELAY-01` | AC-04; adjacency-backed A–R1—R2—B run |
-| `FR-RELAY-02` | AC-05, AC-06, AC-07; restart/cycle/expiry/cleanup tests |
+| `FR-RELAY-02` | AC-05, AC-06, AC-07; queue priority/retry policy unit tests, restart/cycle/expiry/cleanup tests, physical queue pressure run pending |
 | `FR-ACK-01` | AC-07; forged/late/duplicate receipt tests |
 | `FR-OFF-01`, `FR-SRV-01` | AC-08; network isolation evidence + build/runtime endpoint scan |
 | `NFR-SEC-01…03` | crypto/storage/log/backup security matrix |

@@ -4,6 +4,8 @@
 
 Accepted — 2026-08-01
 
+Updated by ADR-0010 for no-retention radio history and WebRTC target transport.
+
 ## Context
 
 Оператору нужен отдельный режим «Рація», который быстрее текстового чата в
@@ -57,12 +59,12 @@ permission flow и локальные state transitions, но не качест�
 - Получатель принимает `TEAM`/`DRONE`/`MEDIC` packet только если его локальный
   текущий listening channel совпадает. `GLOBAL`, `COMMAND` и `PRIVATE`
   принимаются как служебные исключения.
-- Получатель сохраняет radio message локально и отправляет encrypted
+- Получатель сохраняет radio metadata локально и отправляет encrypted
   `RADIO_ACK`.
 - Отправитель показывает per-recipient receipt state. Когда все адресаты
-  подтвердили доставку и outgoing packet стал `Delivered`, локальные audio bytes
-  отправителя удаляются; остаётся только metadata/status карточка. Входящий
-  voice packet сохраняет audio bytes для воспроизведения получателем.
+  подтвердили доставку и outgoing packet стал `Delivered`, остаётся только
+  metadata/status карточка. ADR-0010 запрещает persistent audio bytes и для
+  входящих voice packets.
 - `PRIVATE` ограничивается одним selected trusted contact.
 - `RECORD_AUDIO` является отдельным runtime permission и не добавляет
   internet dependency.
@@ -93,10 +95,11 @@ Mesh AI реализуется как rule-based local dispatcher:
 приоритетный voice traffic и внутреннюю Mesh AI routing-политику без
 зависимости от LLM.
 
-Ограничения: это packetized PTT, не continuous low-latency live stream. OPUS/OGG
-кодирование зависит от platform MediaRecorder. Реальный audio latency,
+Ограничения: это packetized PTT, не continuous low-latency WebRTC live stream.
+OPUS/OGG кодирование зависит от platform MediaRecorder. Реальный audio latency,
 устойчивость двух устройств, поведение в airplane mode и Nearby RF-топология
-требуют physical-device evidence.
+требуют physical-device evidence и закрытия ADR-0010/OD-14 для production
+radio.
 
 Security limitation: текущий debug prototype использует стендовый
 endpoint-encryption adapter до закрытия `OD-05`; это не заменяет libsignal

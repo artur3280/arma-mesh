@@ -90,7 +90,7 @@ class RadioModelsTest {
         )
     }
 
-    @Test fun deliveredOutgoingRadioPurgesLocalAudioButKeepsDeliveryMetadata() {
+    @Test fun radioHistoryRemovesAudioButKeepsDeliveryMetadata() {
         val radio = RadioMessage(
             id = "r",
             channel = RadioChannel.COMMAND,
@@ -105,15 +105,15 @@ class RadioModelsTest {
 
         val delivered = radio
             .withRadioRecipientState("a", RadioReceiptState.DELIVERED)
-            .withPurgedOutgoingAudioAfterDelivery()
+            .withoutStoredAudio()
 
         assertEquals(DeliveryState.DELIVERED, delivered.state)
         assertEquals("", delivered.audioBase64)
-        assertEquals(RADIO_AUDIO_PURGED_AFTER_DELIVERY, delivered.reason)
+        assertEquals(RADIO_AUDIO_NOT_STORED, delivered.reason)
         assertEquals(RadioReceiptState.DELIVERED, delivered.recipients.single().state)
     }
 
-    @Test fun incomingDeliveredRadioKeepsAudioForPlayback() {
+    @Test fun incomingDeliveredRadioAlsoDoesNotStayInHistory() {
         val radio = RadioMessage(
             id = "r",
             channel = RadioChannel.TEAM,
@@ -125,6 +125,8 @@ class RadioModelsTest {
             createdAtEpochMs = 1L,
         )
 
-        assertEquals("VOICE", radio.withPurgedOutgoingAudioAfterDelivery().audioBase64)
+        val stored = radio.withoutStoredAudio()
+        assertEquals("", stored.audioBase64)
+        assertEquals(RADIO_AUDIO_NOT_STORED, stored.reason)
     }
 }

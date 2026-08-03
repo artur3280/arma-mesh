@@ -100,10 +100,10 @@ Key ID, public/reference to protected private record, type, createdAt, state
   локальные pending delivery markers после подтверждения. Contact, session,
   trust metadata и remote peer history сохраняются; операция не создаёт remote
   wipe/control payload.
-- Radio successful send cleanup: после encrypted `RADIO_ACK` от всех адресатов
-  исходящий radio packet удаляет локальные audio bytes отправителя, но сохраняет
-  metadata/status карточку и per-recipient receipt state. Входящие radio packets
-  не очищаются этим правилом.
+- Radio no-retention cleanup: radio history хранит только metadata/status
+  карточку и per-recipient receipt state. Audio bytes исходящего packet не
+  сохраняются после формирования encrypted payload; входящее audio
+  воспроизводится как transient event и не записывается в persistent history.
 - Delete contact: удалить session, contact metadata и недоставленные сообщения
   после подтверждения; block list может хранить необратимый fingerprint digest.
 - Reset identity: удалить все sessions/prekeys/trust и queue, затем создать новую

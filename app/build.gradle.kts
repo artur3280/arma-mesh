@@ -12,8 +12,8 @@ android {
         applicationId = "mesh.tactical.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.3.9"
+        versionCode = 17
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }
@@ -47,5 +47,6 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:core-ktx:1.6.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("org.json:json:20260719")
     testImplementation("junit:junit:4.13.2")
 }

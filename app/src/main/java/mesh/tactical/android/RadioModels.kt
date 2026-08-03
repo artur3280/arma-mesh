@@ -36,7 +36,7 @@ data class RadioMessage(
     val reason: String? = null,
 )
 
-internal const val RADIO_AUDIO_PURGED_AFTER_DELIVERY = "audio-purged-after-delivery"
+internal const val RADIO_AUDIO_NOT_STORED = "audio-not-stored"
 
 internal fun radioPriority(channel: RadioChannel): MeshTrafficClass =
     if (channel == RadioChannel.COMMAND) MeshTrafficClass.COMMAND_VOICE else MeshTrafficClass.VOICE
@@ -65,9 +65,9 @@ internal fun RadioMessage.withRadioRecipientState(contactId: String, state: Radi
     return copy(recipients = updated, state = messageState)
 }
 
-internal fun RadioMessage.withPurgedOutgoingAudioAfterDelivery(): RadioMessage =
-    if (direction == MessageDirection.OUTGOING && state == DeliveryState.DELIVERED && audioBase64.isNotBlank()) {
-        copy(audioBase64 = "", reason = RADIO_AUDIO_PURGED_AFTER_DELIVERY)
+internal fun RadioMessage.withoutStoredAudio(): RadioMessage =
+    if (audioBase64.isNotBlank() || reason != RADIO_AUDIO_NOT_STORED) {
+        copy(audioBase64 = "", reason = RADIO_AUDIO_NOT_STORED)
     } else {
         this
     }

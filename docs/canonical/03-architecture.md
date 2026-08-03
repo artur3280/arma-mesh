@@ -138,7 +138,7 @@ packages/interfaces, затем modules там, где они дают testabili
 
 1. UI запрашивает `RECORD_AUDIO`, если runtime permission ещё не выдан.
 2. `RadioRecorder` стартует platform MediaRecorder на press и останавливает
-   запись на release.
+   запись на release. Временный cache-файл удаляется сразу после чтения bytes.
 3. Domain валидирует channel, trusted recipients и bounded audio payload size.
 4. Для каждого recipient создаётся encrypted `RADIO` payload с `channel`,
    `durationMs`, `audio` и `sentRadioId`.
@@ -153,11 +153,14 @@ packages/interfaces, затем modules там, где они дают testabili
    `DeviceID` и channel разрешён текущим listening state: совпадающий
    `TEAM`/`DRONE`/`MEDIC`, либо служебные `GLOBAL`/`COMMAND`/`PRIVATE`.
 9. Получатель сохраняет входящий radio message, воспроизводит его только по
-   локальному действию пользователя и отправляет encrypted `RADIO_ACK`.
+   transient runtime event, не записывает audio bytes в историю и отправляет
+   encrypted `RADIO_ACK`.
 10. Отправитель обновляет per-recipient status; `Delivered` требует receipt.
 
-Radio packet не является streaming session. Нельзя делать latency/SLA claims до
-physical-device benchmark.
+Radio packet не является streaming session. Целевой WebRTC PeerConnection
+transport требует отдельного signaling/ICE design поверх encrypted mesh control
+frames и physical-device benchmark; нельзя делать latency/SLA claims до этого
+gate.
 
 ## 6. Поток входящего envelope
 

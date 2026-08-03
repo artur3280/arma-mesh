@@ -81,11 +81,13 @@ battery, process death и no-internet acceptance выполняются на ф�
 | `FR-DIRECT-01` | AC-15; Wi‑Fi Direct service-record/frame unit tests, build/lint, two-device Wi‑Fi Direct socket evidence pending |
 | `FR-MSG-01` | AC-03; session test vectors + direct physical-device E2E |
 | `FR-MSG-02` | AC-07A; local deletion model/unit test + emulator UI confirmation smoke |
-| `FR-ALERT-01…03` | AC-09; preset persistence + two-device alert/explicit acknowledgement E2E |
+| `FR-MSG-03…05` | chat payload codec unit tests, media size guard, emulator UI smoke, physical-device media E2E pending |
+| `FR-ALERT-01…04` | AC-09; preset persistence + two-device alert/explicit acknowledgement E2E; max-volume behavior verified on device |
 | `FR-STEALTH-01…04` | AC-10; policy unit tests, emulator UI smoke, physical radio/battery evidence before product-ready |
-| `FR-RADIO-01…04` | AC-11; radio models unit tests including successful-send audio purge, emulator UI/microphone-permission/channel-presence smoke, two-device audio packet/ACK E2E pending |
+| `FR-RADIO-01…04` | AC-11; radio models unit tests including no-retention history, emulator UI/microphone-permission/channel-presence smoke, two-device transient audio packet/ACK E2E and WebRTC transport pending |
 | `FR-MESHAI-01` | AC-12; deterministic scoring/priority unit tests, physical route-quality evidence pending |
 | `FR-CALLSIGN-03` | AC-13; inline UI smoke + encrypted profile update two-device evidence pending |
+| `FR-SIGNAL-01` | runtime state UI smoke + physical-device link/discovery transition evidence pending |
 | `FR-RELAY-01` | AC-04; adjacency-backed A–R1—R2—B run |
 | `FR-RELAY-02` | AC-05, AC-06, AC-07; restart/cycle/expiry/cleanup tests |
 | `FR-ACK-01` | AC-07; forged/late/duplicate receipt tests |

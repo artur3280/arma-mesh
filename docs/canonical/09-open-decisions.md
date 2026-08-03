@@ -18,6 +18,7 @@
 | OD-11 | P1 | Screenshot blocking scope | threat/operational/accessibility review | release hardening |
 | OD-12 | P2 | Attachments format and limits | separate ADR, chunk/resume/quota/battery prototype | attachments milestone |
 | OD-13 | P1 | Production radio latency, max duration and foreground-service model | two-device/OEM audio latency and battery report | radio release hardening |
+| OD-14 | P1 | WebRTC radio transport over mesh signaling | accepted dependency/version/license review, offline ICE/signaling design, two-device PeerConnection voice proof without STUN/TURN/cloud | production radio transport |
 
 ## Стендовый adapter 2026-07-31
 

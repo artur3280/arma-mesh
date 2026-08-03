@@ -71,6 +71,16 @@ Android-устройств в условиях отсутствия или на�
   после подтверждения. Операция удаляет только plaintext-историю и локальные
   pending delivery markers на этом устройстве; trust relationship, session keys,
   contact metadata и remote copy у другого устройства не удаляются.
+- `FR-MSG-03`: trusted contact может отправить системные emoji как обычный
+  текст, изображение из галереи или фото с камеры с короткой подписью. Медиа
+  payload остаётся внутри encrypted mesh envelope и ограничивается размером,
+  чтобы не ломать bounded local transport frame.
+- `FR-MSG-04`: если chat delivery receipt не получен, runtime повторяет
+  отправку bounded window 60 секунд с интервалом 1 секунда. После истечения
+  окна UI показывает failed state и явную кнопку повторной отправки.
+- `FR-MSG-05`: возле времени сообщения UI показывает приблизительную дистанцию
+  route hint без заявления точного RSSI/метров, если transport API не даёт
+  подтверждённого измерения.
 - `FR-ALERT-01`: оператор может создать локальный пресет тревоги с типом,
   названием, текстом, системной категорией звука и набором trusted contacts.
 - `FR-ALERT-02`: отправитель передаёт отдельный зашифрованный alert payload
@@ -79,6 +89,10 @@ Android-устройств в условиях отсутствия или на�
 - `FR-ALERT-03`: отправитель видит по каждому адресату последнего запуска
   подтверждённый (`Прийняв`) или неподтверждённый статус без зависимости только
   от цвета.
+- `FR-ALERT-04`: входящая тревога поднимает соответствующий системный audio
+  stream до максимальной громкости перед воспроизведением выбранного системного
+  звука. Повторное нажатие quick alert всегда создаёт новый sent alert и новый
+  receipt state.
 - `FR-STEALTH-01`: оператор может выбрать профиль стелс: `OFF`, `QUIET`,
   `TRUSTED_ONLY` или `PASSIVE`; UI показывает активный профиль и его влияние на
   radio/link/relay состояние.
@@ -94,10 +108,13 @@ Android-устройств в условиях отсутствия или на�
   update.
 - `FR-RADIO-02`: оператор удерживает `PRESS TO TALK`, голос записывается
   локально системным encoder path и отправляется выбранным trusted contacts как
-  зашифрованный mesh payload.
+  зашифрованный mesh payload. Целевой production transport для radio — WebRTC,
+  но текущий стендовый build не заявляет full PeerConnection без закрытия
+  `OD-14`.
 - `FR-RADIO-03`: отправитель видит per-recipient status для voice packet; статус
-  `Delivered` появляется только после encrypted `RADIO_ACK`, после чего
-  локальные audio bytes исходящей записи удаляются с устройства отправителя.
+  `Delivered` появляется только после encrypted `RADIO_ACK`. История radio
+  сообщений не хранит audio bytes ни для исходящих, ни для входящих записей;
+  входящее audio воспроизводится как transient event и затем очищается.
 - `FR-RADIO-04`: отправка в `TEAM`, `DRONE` и `MEDIC` адресует только trusted
   contacts, чей последний известный listening channel совпадает; `GLOBAL` и
   `COMMAND` адресуют всех trusted contacts, а `PRIVATE` требует выбора одного
@@ -107,6 +124,9 @@ Android-устройств в условиях отсутствия или на�
   известный shortest next-hop по topology tree или один ranked fallback next-hop
   по trusted/connected/freshness/delivery-history/priority metrics. Это
   внутренний network optimizer, не отдельный блок radio UI.
+- `FR-SIGNAL-01`: верхняя панель возле позывного показывает горизонтальную
+  шкалу качества текущего local mesh signal по live runtime state: permissions,
+  transport health, discovery и active links.
 - `FR-RELAY-01`: envelope может пройти минимум через два приложения-реле.
 - `FR-RELAY-02`: реле выполняет дедупликацию, decrement hop limit, store,
   retry, forward и удаление по receipt/expiry.
@@ -205,14 +225,16 @@ Given A и B являются trusted contacts, имеют активный ло
 выбрали listening channel `TEAM`, when A удерживает `PRESS TO TALK`, говорит
 короткую фразу и отпускает кнопку, then приложение запрашивает/использует
 `RECORD_AUDIO`, кодирует audio локально, отправляет encrypted `RADIO` payload
-только узлам на `TEAM`, B получает входящий voice packet, может воспроизвести
-его локально, а A получает `RADIO_ACK` и показывает B как `Delivered`. Given A
-выбирает `PRIVATE`, then UI требует конкретный trusted contact и отправляет
-voice packet только ему.
+только узлам на `TEAM`, B получает входящий voice packet, приложение
+воспроизводит его как transient audio event без сохранения записи в истории, а
+A получает `RADIO_ACK` и показывает B как `Delivered`. Given A выбирает
+`PRIVATE`, then UI требует конкретный trusted contact и отправляет voice packet
+только ему.
 
-После successful delivery исходящий voice packet у отправителя теряет локальные
-audio bytes и остаётся только как metadata/status запись; получатель сохраняет
-входящую запись для воспроизведения.
+История radio сообщений хранит только metadata/status и per-recipient receipts.
+Audio bytes не сохраняются ни у отправителя, ни у получателя. WebRTC live radio
+остается отдельным production transport decision (`OD-14`) и не закрывается
+packetized debug build.
 
 ### AC-12. Rule-based Mesh AI routing policy
 

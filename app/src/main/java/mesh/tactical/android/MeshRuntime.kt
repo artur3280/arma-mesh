@@ -63,6 +63,8 @@ private const val PROTOCOL_VERSION = "tm-nearby-v1"
 private const val MAX_MESSAGE_BYTES = 160_000
 private const val MAX_RADIO_AUDIO_BYTES = 80_000
 private const val DELIVERY_TIMEOUT_MS = 12_000L
+private const val DELIVERY_RETRY_WINDOW_MS = 60_000L
+private const val DELIVERY_RETRY_INTERVAL_MS = 1_000L
 private const val QR_VALIDITY_MS = 120_000L
 
 data class MeshContact(
@@ -104,6 +106,14 @@ data class ChatMessage(
     val state: DeliveryState,
     val reason: String? = null,
     val createdAtEpochMs: Long = System.currentTimeMillis(),
+    val attachment: ChatAttachment? = null,
+    val distanceHint: String? = null,
+)
+
+data class IncomingRadioPlayback(
+    val id: String,
+    val audioBase64: String,
+    val mimeType: String = "audio/ogg",
 )
 
 data class MeshUiState(
@@ -113,6 +123,7 @@ data class MeshUiState(
     val contacts: List<MeshContact> = emptyList(),
     val conversations: Map<String, List<ChatMessage>> = emptyMap(),
     val radioMessages: List<RadioMessage> = emptyList(),
+    val incomingRadioPlayback: IncomingRadioPlayback? = null,
     val radioChannel: RadioChannel = RadioChannel.GLOBAL,
     val alertPresets: List<AlertPreset> = emptyList(),
     val sentAlerts: List<SentAlert> = emptyList(),
@@ -173,7 +184,7 @@ class MeshRuntime(context: Context, callsign: String) {
     private val authDigits = ConcurrentHashMap<String, String>()
     private val endpointTokens = ConcurrentHashMap<String, String>()
     private val discovered = ConcurrentHashMap<String, String>()
-    private val pendingAcks = ConcurrentHashMap<String, String>()
+    private val pendingAcks = ConcurrentHashMap<String, Pair<String, String>>()
     private val pendingAlertAcks = ConcurrentHashMap<String, Pair<String, String>>()
     private val pendingRadioAcks = ConcurrentHashMap<String, Pair<String, String>>()
     private val alertPresets = ConcurrentHashMap<String, AlertPreset>()
@@ -407,19 +418,33 @@ class MeshRuntime(context: Context, callsign: String) {
     }
 
     private fun receiveChat(endpointId: String, json: JSONObject) {
-        val messageId = json.optString("messageId")
+        val frameId = json.optString("messageId")
+        val messageId = json.optString("clientMessageId", frameId)
         val from = json.optString("from")
         val to = json.optString("to")
         var hops = json.optInt("hops", 8)
-        if (messageId.isBlank() || !seenFrames.add(messageId) || hops <= 0) return
+        if (frameId.isBlank() || messageId.isBlank() || hops <= 0) return
         if (to == deviceId) {
             val contact = contacts[from] ?: return
             if (!contact.trusted) return
-            val body = decryptBody(from, json.optString("nonce"), json.optString("ciphertext")) ?: return
-            append(ChatMessage(messageId, from, body, MessageDirection.INCOMING, DeliveryState.DELIVERED), from)
+            val rawPayload = decryptBody(from, json.optString("nonce"), json.optString("ciphertext")) ?: return
             sendJson(endpointId, JSONObject().apply {
-                put("type", "ACK"); put("messageId", messageId); put("from", deviceId); put("to", from); put("hops", 8)
+                put("type", "ACK"); put("messageId", frameId); put("from", deviceId); put("to", from); put("hops", 8)
             })
+            if (!seenFrames.add("chat:$messageId")) return
+            val parsed = parseChatPayload(rawPayload)
+            append(
+                ChatMessage(
+                    id = messageId,
+                    contactId = from,
+                    body = parsed.body,
+                    direction = MessageDirection.INCOMING,
+                    state = DeliveryState.DELIVERED,
+                    attachment = parsed.attachment,
+                    distanceHint = distanceHintForEndpoint(endpointId),
+                ),
+                from,
+            )
         } else if (activePolicy().relayAllowed) {
             hops -= 1
             json.put("hops", hops)
@@ -433,9 +458,9 @@ class MeshRuntime(context: Context, callsign: String) {
         if (messageId.isBlank() || !seenFrames.add("ack:$messageId")) return
         val to = json.optString("to")
         if (to == deviceId) {
-            val contactId = pendingAcks.remove(messageId) ?: return
+            val (contactId, uiMessageId) = pendingAcks.remove(messageId) ?: return
             recordDelivery(contactId, success = true)
-            updateMessage(contactId, messageId, DeliveryState.DELIVERED)
+            updateMessage(contactId, uiMessageId, DeliveryState.DELIVERED)
         } else if (activePolicy().relayAllowed && json.optInt("hops", 0) > 0) {
             json.put("hops", json.optInt("hops") - 1)
             forwardExcept(endpointId, json)
@@ -505,6 +530,7 @@ class MeshRuntime(context: Context, callsign: String) {
             if (!acceptsRadioChannel(channel)) return
             val audio = payload.optString("audio")
             if (audio.isBlank()) return
+            _state.update { current -> current.copy(incomingRadioPlayback = IncomingRadioPlayback(radioId, audio)) }
             val message = RadioMessage(
                 id = radioId,
                 channel = channel,
@@ -512,8 +538,9 @@ class MeshRuntime(context: Context, callsign: String) {
                 direction = MessageDirection.INCOMING,
                 state = DeliveryState.DELIVERED,
                 durationMs = payload.optLong("durationMs", 0L),
-                audioBase64 = audio,
+                audioBase64 = "",
                 createdAtEpochMs = System.currentTimeMillis(),
+                reason = RADIO_AUDIO_NOT_STORED,
             )
             radioMessages[radioId] = message
             persist()
@@ -683,17 +710,18 @@ class MeshRuntime(context: Context, callsign: String) {
             pendingAlertAcks[messageId] = sentId to contact.id
             routeFrame(contact.id, frame, MeshTrafficClass.ALERT)
             scope.launch {
-                val deadline = System.currentTimeMillis() + DELIVERY_TIMEOUT_MS
-                delay(1_500L)
+                val deadline = System.currentTimeMillis() + DELIVERY_RETRY_WINDOW_MS
+                delay(DELIVERY_RETRY_INTERVAL_MS)
                 while (pendingAlertAcks.containsKey(messageId) && System.currentTimeMillis() < deadline) {
                     routeFrame(contact.id, frame, MeshTrafficClass.ALERT)
-                    delay(2_000L)
+                    delay(DELIVERY_RETRY_INTERVAL_MS)
                 }
                 if (pendingAlertAcks.containsKey(messageId)) {
                     updateAlertRecipient(sentId, contact.id, AlertReceiptState.NOT_ACCEPTED)
                 }
             }
         }
+        _state.update { it.copy(lastTransportEvent = "alert-triggered:${preset.name.take(16)}") }
         persist(); publishState()
         return true
     }
@@ -758,8 +786,9 @@ class MeshRuntime(context: Context, callsign: String) {
             direction = MessageDirection.OUTGOING,
             state = DeliveryState.IN_TRANSIT,
             durationMs = durationMs,
-            audioBase64 = audio,
+            audioBase64 = "",
             createdAtEpochMs = System.currentTimeMillis(),
+            reason = RADIO_AUDIO_NOT_STORED,
             recipients = recipients.map { RadioRecipientStatus(it.id, it.callsign, RadioReceiptState.PENDING) },
         )
         val traffic = radioPriority(channel)
@@ -796,6 +825,12 @@ class MeshRuntime(context: Context, callsign: String) {
         persist()
         publishState()
         return true
+    }
+
+    fun clearIncomingRadioPlayback(id: String) {
+        _state.update { current ->
+            if (current.incomingRadioPlayback?.id == id) current.copy(incomingRadioPlayback = null) else current
+        }
     }
 
     private fun updateAlertRecipient(sentAlertId: String, contactId: String, state: AlertReceiptState) {
@@ -892,30 +927,101 @@ class MeshRuntime(context: Context, callsign: String) {
 
     fun sendMessage(contactId: String, body: String) {
         val clean = body.trim()
-        if (clean.isBlank() || clean.toByteArray().size > 2048 || contacts[contactId]?.trusted != true) return
-        val messageId = UUID.randomUUID().toString()
-        append(ChatMessage(messageId, contactId, clean, MessageDirection.OUTGOING, DeliveryState.QUEUED), contactId)
-        val frame = JSONObject().apply {
-            val encrypted = encryptBody(contactId, clean) ?: return
-            put("type", "CHAT"); put("messageId", messageId); put("from", deviceId); put("to", contactId)
-            put("nonce", encrypted.first); put("ciphertext", encrypted.second); put("hops", 8)
-        }
-        pendingAcks[messageId] = contactId
-        updateMessage(contactId, messageId, DeliveryState.IN_TRANSIT)
-        val direct = deviceToEndpoint[contactId]
-        if (direct != null) sendJson(direct, frame) else forwardExcept(null, frame, MeshTrafficClass.TEXT)
-        scope.launch {
-            delay(DELIVERY_TIMEOUT_MS)
-            if (pendingAcks.remove(messageId) != null) {
-                recordDelivery(contactId, success = false)
-                updateMessage(contactId, messageId, DeliveryState.FAILED, "Немає підтвердження доставки")
+        if (clean.isBlank() || clean.toByteArray(Charsets.UTF_8).size > MAX_CHAT_TEXT_BYTES) return
+        sendChatPayload(
+            contactId = contactId,
+            payload = chatTextPayload(clean),
+            visibleBody = clean,
+            attachment = null,
+            uiMessageId = UUID.randomUUID().toString(),
+        )
+    }
+
+    fun sendImageMessage(contactId: String, caption: String, mimeType: String, imageBytes: ByteArray): Boolean {
+        val cleanCaption = caption.trim().take(512)
+        val payload = chatImagePayload(cleanCaption, mimeType, imageBytes) ?: return false
+        val normalizedMime = if (mimeType.isBlank()) "image/jpeg" else mimeType
+        return sendChatPayload(
+            contactId = contactId,
+            payload = payload,
+            visibleBody = cleanCaption.ifBlank { "📷 Фото" },
+            attachment = ChatAttachment(
+                type = ChatAttachmentType.IMAGE,
+                mimeType = normalizedMime,
+                dataBase64 = Base64.getUrlEncoder().withoutPadding().encodeToString(imageBytes),
+            ),
+            uiMessageId = UUID.randomUUID().toString(),
+        )
+    }
+
+    fun retryChatMessage(contactId: String, messageId: String): Boolean {
+        val message = conversations[contactId]?.let { list ->
+            synchronized(list) { list.firstOrNull { it.id == messageId } }
+        } ?: return false
+        if (message.direction != MessageDirection.OUTGOING || contacts[contactId]?.trusted != true) return false
+        val payload = when (val attachment = message.attachment) {
+            null -> chatTextPayload(message.body)
+            else -> {
+                val bytes = runCatching { Base64.getUrlDecoder().decode(attachment.dataBase64) }.getOrNull() ?: return false
+                chatImagePayload(message.body.takeIf { it != "📷 Фото" }.orEmpty(), attachment.mimeType, bytes) ?: return false
             }
         }
+        updateMessage(contactId, messageId, DeliveryState.QUEUED, null)
+        return transmitChatFrame(contactId, messageId, payload)
+    }
+
+    private fun sendChatPayload(
+        contactId: String,
+        payload: String,
+        visibleBody: String,
+        attachment: ChatAttachment?,
+        uiMessageId: String,
+    ): Boolean {
+        if (payload.toByteArray(Charsets.UTF_8).size > MAX_MESSAGE_BYTES || contacts[contactId]?.trusted != true) return false
+        append(
+            ChatMessage(
+                id = uiMessageId,
+                contactId = contactId,
+                body = visibleBody,
+                direction = MessageDirection.OUTGOING,
+                state = DeliveryState.QUEUED,
+                attachment = attachment,
+                distanceHint = distanceHintForContact(contactId),
+            ),
+            contactId,
+        )
+        return transmitChatFrame(contactId, uiMessageId, payload)
+    }
+
+    private fun transmitChatFrame(contactId: String, uiMessageId: String, payload: String): Boolean {
+        if (contacts[contactId]?.trusted != true) return false
+        val frameId = UUID.randomUUID().toString()
+        val encrypted = encryptBody(contactId, payload) ?: return false
+        val frame = JSONObject().apply {
+            put("type", "CHAT"); put("messageId", frameId); put("clientMessageId", uiMessageId); put("from", deviceId); put("to", contactId)
+            put("nonce", encrypted.first); put("ciphertext", encrypted.second); put("hops", 8)
+        }
+        pendingAcks[frameId] = contactId to uiMessageId
+        updateMessage(contactId, uiMessageId, DeliveryState.IN_TRANSIT)
+        routeFrame(contactId, frame, MeshTrafficClass.TEXT)
+        scope.launch {
+            val deadline = System.currentTimeMillis() + DELIVERY_RETRY_WINDOW_MS
+            delay(DELIVERY_RETRY_INTERVAL_MS)
+            while (pendingAcks.containsKey(frameId) && System.currentTimeMillis() < deadline) {
+                routeFrame(contactId, frame, MeshTrafficClass.TEXT)
+                delay(DELIVERY_RETRY_INTERVAL_MS)
+            }
+            if (pendingAcks.remove(frameId) != null) {
+                recordDelivery(contactId, success = false)
+                updateMessage(contactId, uiMessageId, DeliveryState.FAILED, "Не доставлено за 60 с. Натисніть повторну відправку.")
+            }
+        }
+        return true
     }
 
     fun deleteChat(contactId: String): Boolean {
         if (conversations.remove(contactId) == null) return false
-        pendingAcks.entries.removeIf { it.value == contactId }
+        pendingAcks.entries.removeIf { it.value.first == contactId }
         persist()
         publishState()
         _state.update { it.copy(lastTransportEvent = "chat-deleted-local") }
@@ -956,7 +1062,7 @@ class MeshRuntime(context: Context, callsign: String) {
         contacts.remove(contactId)
         contactKeys.remove(contactId)
         conversations.remove(contactId)
-        pendingAcks.entries.removeIf { it.value == contactId }
+        pendingAcks.entries.removeIf { it.value.first == contactId }
         pendingAlertAcks.entries.removeIf { it.value.second == contactId }
         pendingRadioAcks.entries.removeIf { it.value.second == contactId }
         deviceToEndpoint.remove(contactId)?.let { endpointId -> endpointToDevice.remove(endpointId) }
@@ -1034,6 +1140,15 @@ class MeshRuntime(context: Context, callsign: String) {
             )
         }
 
+    private fun distanceHintForContact(contactId: String): String = when {
+        deviceToEndpoint[contactId]?.let(connectedEndpoints::contains) == true -> "≈ 0–30 м"
+        contacts[contactId]?.trusted == true && connectedEndpoints.isNotEmpty() -> "≈ mesh"
+        else -> "≈ невідомо"
+    }
+
+    private fun distanceHintForEndpoint(endpointId: String): String =
+        if (connectedEndpoints.contains(endpointId)) "≈ 0–30 м" else "≈ mesh"
+
     private fun encryptBody(contactId: String, body: String): Pair<String, String>? =
         contactKeys[contactId]?.let { encryptWithKeyBase64(it, body) }
 
@@ -1076,7 +1191,7 @@ class MeshRuntime(context: Context, callsign: String) {
 
     private fun updateRadioRecipient(radioId: String, contactId: String, state: RadioReceiptState) {
         radioMessages.computeIfPresent(radioId) { _, radio ->
-            radio.withRadioRecipientState(contactId, state).withPurgedOutgoingAudioAfterDelivery()
+            radio.withRadioRecipientState(contactId, state).withoutStoredAudio()
         }
         persist()
         publishState()
@@ -1142,10 +1257,18 @@ class MeshRuntime(context: Context, callsign: String) {
         }) } }
         val messageJson = JSONArray().apply { conversations.values.flatten().takeLast(500).forEach { m -> put(JSONObject().apply {
             put("id", m.id); put("contact", m.contactId); put("body", m.body); put("direction", m.direction.name); put("state", m.state.name); put("reason", m.reason); put("created", m.createdAtEpochMs)
+            put("distanceHint", m.distanceHint)
+            m.attachment?.let { attachment ->
+                put("attachment", JSONObject().apply {
+                    put("type", attachment.type.name)
+                    put("mimeType", attachment.mimeType)
+                    put("data", attachment.dataBase64)
+                })
+            }
         }) } }
         val radioJson = JSONArray().apply { radioMessages.values.sortedByDescending { it.createdAtEpochMs }.take(50).forEach { m -> put(JSONObject().apply {
             put("id", m.id); put("channel", m.channel.name); put("sender", m.senderCallsign); put("direction", m.direction.name)
-            put("state", m.state.name); put("duration", m.durationMs); put("audio", m.audioBase64); put("created", m.createdAtEpochMs)
+            put("state", m.state.name); put("duration", m.durationMs); put("audio", ""); put("created", m.createdAtEpochMs)
             put("reason", m.reason); put("recipients", JSONArray().apply { m.recipients.forEach { r -> put(JSONObject().apply {
                 put("id", r.contactId); put("callsign", r.callsign); put("state", r.state.name)
             }) } })
@@ -1208,7 +1331,24 @@ class MeshRuntime(context: Context, callsign: String) {
         runCatching {
             val array = JSONArray(prefs.getString(PREFS_MESSAGES, "[]") ?: "[]")
             for (i in 0 until array.length()) array.getJSONObject(i).let { o ->
-                val m = ChatMessage(o.getString("id"), o.getString("contact"), o.getString("body"), MessageDirection.valueOf(o.getString("direction")), DeliveryState.valueOf(o.getString("state")), o.optString("reason").takeIf { it.isNotBlank() && it != "null" }, o.getLong("created"))
+                val attachment = o.optJSONObject("attachment")?.let { a ->
+                    ChatAttachment(
+                        type = runCatching { ChatAttachmentType.valueOf(a.optString("type")) }.getOrDefault(ChatAttachmentType.IMAGE),
+                        mimeType = a.optString("mimeType", "image/jpeg"),
+                        dataBase64 = a.optString("data"),
+                    )
+                }?.takeIf { it.dataBase64.isNotBlank() }
+                val m = ChatMessage(
+                    id = o.getString("id"),
+                    contactId = o.getString("contact"),
+                    body = o.getString("body"),
+                    direction = MessageDirection.valueOf(o.getString("direction")),
+                    state = DeliveryState.valueOf(o.getString("state")),
+                    reason = o.optString("reason").takeIf { it.isNotBlank() && it != "null" },
+                    createdAtEpochMs = o.getLong("created"),
+                    attachment = attachment,
+                    distanceHint = o.optString("distanceHint").takeIf { it.isNotBlank() && it != "null" },
+                )
                 conversations.getOrPut(m.contactId) { mutableListOf() }.add(m)
             }
         }
@@ -1227,11 +1367,11 @@ class MeshRuntime(context: Context, callsign: String) {
                     direction = MessageDirection.valueOf(o.getString("direction")),
                     state = DeliveryState.valueOf(o.getString("state")),
                     durationMs = o.getLong("duration"),
-                    audioBase64 = o.getString("audio"),
+                    audioBase64 = "",
                     createdAtEpochMs = o.getLong("created"),
                     recipients = recipients,
                     reason = o.optString("reason").takeIf { it.isNotBlank() && it != "null" },
-                ).withPurgedOutgoingAudioAfterDelivery()
+                ).withoutStoredAudio()
             }
         }
         runCatching {

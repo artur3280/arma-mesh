@@ -37,6 +37,12 @@
     <string name="chat_empty_to_nodes_hint">Спершу додайте контакт у «Вузли»</string>
     <string name="chat_type_placeholder">Введіть текст</string>
     <string name="chat_send">Надіслати</string>
+    <string name="chat_attach_image">Додати зображення</string>
+    <string name="chat_take_photo">Зробити фото</string>
+    <string name="chat_retry_send">Повторити відправку</string>
+    <string name="chat_image_too_large">Зображення завелике для локального mesh payload.</string>
+    <string name="chat_image_send_failed">Не вдалося надіслати зображення.</string>
+    <string name="chat_image_content_description">Зображення в чаті</string>
     <string name="chat_status_queued">У черзі</string>
     <string name="chat_status_in_transit">Передається</string>
     <string name="chat_status_delivered">Доставлено</string>
@@ -128,8 +134,7 @@
     <string name="radio_private_label">Приватний адресат</string>
     <string name="radio_private_select">Виберіть вузол</string>
     <string name="radio_empty">Голосових пакетів ще немає.</string>
-    <string name="radio_play">Відтворити</string>
-    <string name="radio_audio_purged_after_delivery">Запис видалено після доставки</string>
+    <string name="radio_audio_not_stored">Запис не зберігається</string>
     <string name="radio_channel_global">GLOBAL</string>
     <string name="radio_channel_team">TEAM</string>
     <string name="radio_channel_drone">DRONE</string>

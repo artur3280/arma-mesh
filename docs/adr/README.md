@@ -15,6 +15,7 @@ ADR фиксируют причины значимых решений TACTICAL M
 | [0007](0007-push-to-talk-radio-and-rule-based-mesh-ai.md) | Push-to-talk radio and rule-based Mesh AI | Accepted | 2026-08-01 |
 | [0008](0008-mutual-contact-disconnect.md) | Mutual trusted-contact disconnect | Accepted | 2026-08-01 |
 | [0009](0009-wifi-direct-socket-pilot.md) | Wi‑Fi Direct socket pilot | Accepted | 2026-08-03 |
+| [0010](0010-radio-no-retention-and-webrtc-target.md) | Radio no-retention and WebRTC target | Accepted | 2026-08-03 |
 
 Статусы: `Proposed`, `Accepted`, `Rejected`, `Deprecated`, `Superseded`.
 

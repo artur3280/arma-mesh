@@ -6,10 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color.BLACK
 import android.graphics.Color.WHITE
 import android.location.LocationManager
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
@@ -26,10 +28,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -56,6 +61,7 @@ import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -69,6 +75,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
@@ -82,6 +89,7 @@ import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import java.text.SimpleDateFormat
 import java.io.File
+import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.Date
 import java.util.Locale
@@ -176,10 +184,12 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
     var showMyQr by remember { mutableStateOf(false) }
     var scanPayload by remember { mutableStateOf("") }
     var scanResultMessage by remember { mutableStateOf<String?>(null) }
+    var pendingChatMedia by remember { mutableStateOf<Pair<String, String>?>(null) }
     var audioPermissionGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
     val snackbarHostState = remember { SnackbarHostState() }
+    val incomingRadioPlayers = remember { mutableStateListOf<MediaPlayer>() }
     val radioPermissions = remember {
         buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -218,6 +228,36 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
     val readinessCameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) scanResultMessage = context.getString(R.string.camera_permission_denied)
     }
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val request = pendingChatMedia
+        pendingChatMedia = null
+        if (uri == null || request == null) return@rememberLauncherForActivityResult
+        val bytes = uriToCompressedImageBytes(context, uri)
+        if (bytes == null) {
+            scanResultMessage = context.getString(R.string.chat_image_too_large)
+        } else if (!runtime.sendImageMessage(request.first, request.second, "image/jpeg", bytes)) {
+            scanResultMessage = context.getString(R.string.chat_image_send_failed)
+        }
+    }
+    val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        val request = pendingChatMedia
+        pendingChatMedia = null
+        if (bitmap == null || request == null) return@rememberLauncherForActivityResult
+        val bytes = bitmapToCompressedJpegBytes(bitmap)
+        if (bytes == null) {
+            scanResultMessage = context.getString(R.string.chat_image_too_large)
+        } else if (!runtime.sendImageMessage(request.first, request.second, "image/jpeg", bytes)) {
+            scanResultMessage = context.getString(R.string.chat_image_send_failed)
+        }
+    }
+    val chatCameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            photoLauncher.launch(null)
+        } else {
+            pendingChatMedia = null
+            scanResultMessage = context.getString(R.string.camera_permission_denied)
+        }
+    }
     val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         audioPermissionGranted = granted
         if (!granted) scanResultMessage = context.getString(R.string.radio_permission_denied)
@@ -230,6 +270,18 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
     }
     DisposableEffect(wifiDirectTransport) {
         onDispose { wifiDirectTransport.close() }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            incomingRadioPlayers.toList().forEach { runCatching { it.release() } }
+            incomingRadioPlayers.clear()
+        }
+    }
+
+    LaunchedEffect(state.incomingRadioPlayback?.id) {
+        val playback = state.incomingRadioPlayback ?: return@LaunchedEffect
+        playRadioBase64(context, playback.audioBase64, incomingRadioPlayers)
+        runtime.clearIncomingRadioPlayback(playback.id)
     }
 
     val incomingAlert = state.incomingAlert
@@ -245,6 +297,7 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
             val uri = RingtoneManager.getActualDefaultRingtoneUri(context, type) ?: RingtoneManager.getDefaultUri(type)
             RingtoneManager.getRingtone(context, uri)
         }
+        incomingAlert?.sound?.let { maximizeAlertVolume(context, it) }
         ringtone?.play()
         onDispose { ringtone?.stop() }
     }
@@ -311,17 +364,23 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
         topBar = {
             TopAppBar(
                 title = {
-                    EditableCallsignTitle(
-                        callsign = state.callsign,
-                        onSave = { value ->
-                            context.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
-                                .edit()
-                                .putString("callsign", value)
-                                .apply()
-                            onCallsignChanged(value)
-                            runtime.updateCallsign(value)
-                        },
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        EditableCallsignTitle(
+                            callsign = state.callsign,
+                            onSave = { value ->
+                                context.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
+                                    .edit()
+                                    .putString("callsign", value)
+                                    .apply()
+                                onCallsignChanged(value)
+                                runtime.updateCallsign(value)
+                            },
+                        )
+                        SignalLevelBar(state)
+                    }
                 },
                 actions = {
                     Text(
@@ -380,9 +439,21 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
                         runtime.deleteChat(contactId)
                         if (selectedContactId == contactId) selectedContactId = null
                     },
-                ) { contactId, body ->
-                    runtime.sendMessage(contactId, body)
-                }
+                    onRetryMessage = runtime::retryChatMessage,
+                    onPickImage = { contactId, caption ->
+                        pendingChatMedia = contactId to caption
+                        galleryLauncher.launch("image/*")
+                    },
+                    onTakePhoto = { contactId, caption ->
+                        pendingChatMedia = contactId to caption
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                            photoLauncher.launch(null)
+                        } else {
+                            chatCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    onSend = { contactId, body -> runtime.sendMessage(contactId, body) },
+                )
                 Tab.DEVICES -> DevicesScreen(
                     state = state,
                     scanPayload = scanPayload,
@@ -500,6 +571,118 @@ private fun EditableCallsignTitle(callsign: String, onSave: (String) -> Unit) {
         )
         Text(stringResource(R.string.top_node_label), fontSize = 11.sp, color = TacticalGreen)
     }
+}
+
+@Composable
+private fun PressFeedbackScale(interactionSource: MutableInteractionSource): Float {
+    val pressed by interactionSource.collectIsPressedAsState()
+    return animateFloatAsState(if (pressed) 0.96f else 1f, label = "press-feedback").value
+}
+
+@Composable
+private fun SignalLevelBar(state: MeshUiState) {
+    val level = when {
+        state.activeLinks >= 3 -> 4
+        state.activeLinks >= 1 -> 3
+        state.knownDiscoveredPeers > 0 || state.discoveredPeers > 0 -> 2
+        state.permissionsGranted && state.transportHealthy -> 1
+        else -> 0
+    }
+    Row(
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier.height(18.dp).width(46.dp),
+    ) {
+        repeat(4) { index ->
+            val active = index < level
+            Box(
+                Modifier
+                    .width(8.dp)
+                    .height((6 + index * 3).dp)
+                    .background(
+                        if (active) TacticalGreen else androidx.compose.ui.graphics.Color.DarkGray,
+                        RoundedCornerShape(2.dp),
+                    )
+            )
+        }
+    }
+}
+
+private fun maximizeAlertVolume(context: Context, sound: AlertSoundType) {
+    if (sound == AlertSoundType.SILENT) return
+    val stream = when (sound) {
+        AlertSoundType.ALARM -> AudioManager.STREAM_ALARM
+        AlertSoundType.NOTIFICATION -> AudioManager.STREAM_NOTIFICATION
+        AlertSoundType.RINGTONE -> AudioManager.STREAM_RING
+        AlertSoundType.SILENT -> return
+    }
+    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+    runCatching { audioManager.setStreamVolume(stream, audioManager.getStreamMaxVolume(stream), 0) }
+}
+
+private fun playRadioBase64(context: Context, audioBase64: String, activePlayers: MutableList<MediaPlayer>) {
+    val bytes = runCatching { Base64.getUrlDecoder().decode(audioBase64) }.getOrNull() ?: return
+    val file = File.createTempFile("radio-play-", ".ogg", context.cacheDir)
+    file.writeBytes(bytes)
+    val player = MediaPlayer()
+    activePlayers.add(player)
+    player.setOnCompletionListener {
+        activePlayers.remove(it)
+        it.release()
+        file.delete()
+    }
+    player.setOnErrorListener { mediaPlayer, _, _ ->
+        activePlayers.remove(mediaPlayer)
+        mediaPlayer.release()
+        file.delete()
+        true
+    }
+    runCatching {
+        player.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        player.setDataSource(file.absolutePath)
+        player.setVolume(1.0f, 1.0f)
+        player.prepare()
+        player.start()
+    }.onFailure {
+        activePlayers.remove(player)
+        player.release()
+        file.delete()
+    }
+}
+
+private fun uriToCompressedImageBytes(context: Context, uri: Uri): ByteArray? =
+    runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input)?.let(::bitmapToCompressedJpegBytes)
+        }
+    }.getOrNull()
+
+private fun bitmapToCompressedJpegBytes(bitmap: Bitmap): ByteArray? {
+    val scaled = scaleBitmapForChat(bitmap)
+    var quality = 82
+    while (quality >= 42) {
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        val bytes = out.toByteArray()
+        if (bytes.size <= MAX_CHAT_IMAGE_BYTES) return bytes
+        quality -= 10
+    }
+    return null
+}
+
+private fun scaleBitmapForChat(bitmap: Bitmap): Bitmap {
+    val maxSide = 900
+    val longest = maxOf(bitmap.width, bitmap.height)
+    if (longest <= maxSide) return bitmap
+    val scale = maxSide.toFloat() / longest.toFloat()
+    val width = (bitmap.width * scale).toInt().coerceAtLeast(1)
+    val height = (bitmap.height * scale).toInt().coerceAtLeast(1)
+    return Bitmap.createScaledBitmap(bitmap, width, height, true)
 }
 
 private fun Modifier.clearFocusOnTap(focusManager: FocusManager): Modifier = pointerInput(focusManager) {
@@ -1118,6 +1301,8 @@ private fun AlertsScreen(
             Text(stringResource(R.string.alert_empty), color = androidx.compose.ui.graphics.Color.Gray)
         }
         items(state.alertPresets, key = { it.id }) { preset ->
+            val sendInteraction = remember { MutableInteractionSource() }
+            val sendScale = PressFeedbackScale(sendInteraction)
             Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1134,7 +1319,14 @@ private fun AlertsScreen(
                         onClick = {
                             if (!onTrigger(preset.id)) operationMessage = noRecipientsMessage
                         },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        interactionSource = sendInteraction,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .graphicsLayer {
+                                scaleX = sendScale
+                                scaleY = sendScale
+                            },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AlertRed,
                             contentColor = androidx.compose.ui.graphics.Color.White,
@@ -1295,7 +1487,6 @@ private fun RadioScreen(
 ) {
     val context = LocalContext.current
     val recorder = remember { RadioRecorder(context.applicationContext) }
-    val activePlayers = remember { mutableStateListOf<MediaPlayer>() }
     var channel by remember { mutableStateOf(state.radioChannel) }
     var channelExpanded by remember { mutableStateOf(false) }
     var privateContactId by remember { mutableStateOf<String?>(null) }
@@ -1305,6 +1496,7 @@ private fun RadioScreen(
     val trusted = state.contacts.filter { it.trusted }
     val channelRecipients = resolveRadioRecipients(channel, trusted, privateContactId)
     val canSend = channelRecipients.isNotEmpty()
+    val pttScale by animateFloatAsState(if (recording) 0.97f else 1f, label = "ptt-press")
 
     LaunchedEffect(state.radioChannel) {
         channel = state.radioChannel
@@ -1321,8 +1513,6 @@ private fun RadioScreen(
     DisposableEffect(Unit) {
         onDispose {
             recorder.stop()
-            activePlayers.toList().forEach { runCatching { it.release() } }
-            activePlayers.clear()
         }
     }
 
@@ -1338,6 +1528,10 @@ private fun RadioScreen(
                         Modifier
                             .fillMaxWidth()
                             .height(150.dp)
+                            .graphicsLayer {
+                                scaleX = pttScale
+                                scaleY = pttScale
+                            }
                             .background(if (recording) AlertRed else TacticalGreen, RoundedCornerShape(8.dp))
                             .pointerInput(audioPermissionGranted, channel, privateContactId, canSend, channelRecipients.size) {
                                 detectTapGestures(onPress = {
@@ -1442,13 +1636,13 @@ private fun RadioScreen(
             Text(stringResource(R.string.radio_empty), color = androidx.compose.ui.graphics.Color.Gray)
         }
         items(state.radioMessages, key = { it.id }) { message ->
-            RadioMessageCard(message = message, onPlay = { playRadioMessage(context, message, activePlayers) })
+            RadioMessageCard(message = message)
         }
     }
 }
 
 @Composable
-private fun RadioMessageCard(message: RadioMessage, onPlay: () -> Unit) {
+private fun RadioMessageCard(message: RadioMessage) {
     val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(message.createdAtEpochMs))
     val status = when (message.state) {
         DeliveryState.QUEUED -> stringResource(R.string.chat_status_queued)
@@ -1463,17 +1657,11 @@ private fun RadioMessageCard(message: RadioMessage, onPlay: () -> Unit) {
                     Text("${radioChannelLabel(message.channel)} · ${message.senderCallsign}", fontWeight = FontWeight.Bold)
                     Text("${message.durationMs / 1000.0}s · $status · $ts", color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
                 }
-                if (message.audioBase64.isBlank()) {
-                    Text(
-                        stringResource(R.string.radio_audio_purged_after_delivery),
-                        color = androidx.compose.ui.graphics.Color.Gray,
-                        fontSize = 12.sp,
-                    )
-                } else {
-                    Button(onClick = onPlay, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.radio_play))
-                    }
-                }
+                Text(
+                    stringResource(R.string.radio_audio_not_stored),
+                    color = androidx.compose.ui.graphics.Color.Gray,
+                    fontSize = 12.sp,
+                )
             }
             if (message.recipients.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1507,41 +1695,6 @@ private fun radioReceiptLabel(state: RadioReceiptState): String = stringResource
     RadioReceiptState.NOT_DELIVERED -> R.string.radio_receipt_failed
 })
 
-private fun playRadioMessage(context: Context, message: RadioMessage, activePlayers: MutableList<MediaPlayer>) {
-    val bytes = runCatching { Base64.getUrlDecoder().decode(message.audioBase64) }.getOrNull() ?: return
-    val file = File.createTempFile("radio-play-", ".ogg", context.cacheDir)
-    file.writeBytes(bytes)
-    val player = MediaPlayer()
-    activePlayers.add(player)
-    player.setOnCompletionListener {
-        activePlayers.remove(it)
-        it.release()
-        file.delete()
-    }
-    player.setOnErrorListener { mediaPlayer, _, _ ->
-        activePlayers.remove(mediaPlayer)
-        mediaPlayer.release()
-        file.delete()
-        true
-    }
-    runCatching {
-        player.setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-        )
-        player.setDataSource(file.absolutePath)
-        player.setVolume(1.0f, 1.0f)
-        player.prepare()
-        player.start()
-    }.onFailure {
-        activePlayers.remove(player)
-        player.release()
-        file.delete()
-    }
-}
-
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 private fun ChatScreen(
@@ -1550,6 +1703,9 @@ private fun ChatScreen(
     onSelectContact: (String) -> Unit,
     onBack: () -> Unit,
     onDeleteChat: (String) -> Unit,
+    onRetryMessage: (String, String) -> Boolean,
+    onPickImage: (String, String) -> Unit,
+    onTakePhoto: (String, String) -> Unit,
     onSend: (String, String) -> Unit
 ) {
     val trusted = state.contacts.filter { it.trusted }
@@ -1637,10 +1793,17 @@ private fun ChatScreen(
                 reverseLayout = true,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(messages.asReversed()) { MessageBubble(it) }
+                items(messages.asReversed()) { message ->
+                    MessageBubble(message, onRetry = { onRetryMessage(message.contactId, message.id) })
+                }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("👍", "✅", "⚠️", "📍", "🆘", "🔥", "🚑").forEach { emoji ->
+                AssistChip(onClick = { draft = (draft + emoji).take(512) }, label = { Text(emoji) })
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it.take(512) },
@@ -1654,6 +1817,20 @@ private fun ChatScreen(
                     }
                 })
             )
+            IconButton(onClick = {
+                onPickImage(selectedContactId, draft.trim())
+                draft = ""
+            }) {
+                Icon(Icons.Default.Add, stringResource(R.string.chat_attach_image))
+            }
+            IconButton(onClick = {
+                onTakePhoto(selectedContactId, draft.trim())
+                draft = ""
+            }) {
+                Icon(Icons.Default.Person, stringResource(R.string.chat_take_photo))
+            }
+            val sendInteraction = remember { MutableInteractionSource() }
+            val sendScale = PressFeedbackScale(sendInteraction)
             Button(
                 onClick = {
                     if (draft.isNotBlank()) {
@@ -1661,7 +1838,13 @@ private fun ChatScreen(
                         draft = ""
                     }
                 },
-                modifier = Modifier.heightIn(min = 52.dp)
+                interactionSource = sendInteraction,
+                modifier = Modifier
+                    .heightIn(min = 52.dp)
+                    .graphicsLayer {
+                        scaleX = sendScale
+                        scaleY = sendScale
+                    },
             ) {
                 Icon(Icons.Default.Send, null)
                 Spacer(Modifier.width(6.dp))
@@ -1672,7 +1855,7 @@ private fun ChatScreen(
 }
 
 @Composable
-private fun MessageBubble(message: ChatMessage) {
+private fun MessageBubble(message: ChatMessage, onRetry: () -> Unit) {
     val isOutgoing = message.direction == MessageDirection.OUTGOING
     val bg = if (isOutgoing) TacticalGreen.copy(alpha = 0.13f) else Panel.copy(alpha = 0.95f)
     val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(message.createdAtEpochMs))
@@ -1692,10 +1875,43 @@ private fun MessageBubble(message: ChatMessage) {
                 .background(bg, RoundedCornerShape(12.dp))
                 .padding(10.dp)
         ) {
+            message.attachment?.let { attachment ->
+                if (attachment.type == ChatAttachmentType.IMAGE) {
+                    val bitmap = remember(attachment.dataBase64) {
+                        runCatching {
+                            val bytes = Base64.getUrlDecoder().decode(attachment.dataBase64)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }.getOrNull()
+                    }
+                    bitmap?.let {
+                        Image(
+                            bitmap = it.asImageBitmap(),
+                            contentDescription = stringResource(R.string.chat_image_content_description),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 120.dp, max = 220.dp)
+                                .background(Night, RoundedCornerShape(10.dp)),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
             Text(message.body)
-            Text("$status · $ts", fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.Gray)
+            Text(
+                listOfNotNull(status, ts, message.distanceHint).joinToString(" · "),
+                fontSize = 12.sp,
+                color = androidx.compose.ui.graphics.Color.Gray,
+            )
             message.reason?.let {
                 Text(it, color = androidx.compose.ui.graphics.Color.Red, fontSize = 11.sp)
+            }
+            if (isOutgoing && message.state == DeliveryState.FAILED) {
+                TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Icon(Icons.Default.Send, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.chat_retry_send))
+                }
             }
         }
     }

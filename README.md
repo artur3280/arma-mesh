@@ -8,11 +8,12 @@
 > украинский Compose UI, runtime permissions, camera QR pairing, Nearby
 > Connections `P2P_CLUSTER`, зашифрованный direct/relay chat и локальное
 > Keystore-backed хранилище, быстрые тревоги, операторский режим стелс,
-> packetized push-to-talk radio with visible listening channels, retained audio
-> playback for incoming packets, outgoing radio audio purge after successful
-> delivery, mutual trusted-node disconnect, local delete-chat flow, internal
-> rule-based Mesh AI routing policy, inline редактирование позывного и экран
-> готовности устройства для подготовки permissions/radio/settings к стенду,
+> packetized push-to-talk radio with visible listening channels and no retained
+> audio recordings in message history, mutual trusted-node disconnect, local
+> delete-chat flow, encrypted chat text/emoji/image/photo payloads with captions,
+> 60-second bounded delivery retry and manual retry action, internal rule-based
+> Mesh AI routing policy, inline редактирование позывного, live signal scale in
+> the header and экран готовности устройства для подготовки permissions/radio/settings к стенду,
 > experimental raw Wi‑Fi Direct socket pilot з dynamic `ServerSocket(0)`.
 > Signal/SQLCipher adapters, radio latency/quality gates и полевые,
 > security/release-проверки ещё не завершены; точная
@@ -122,9 +123,9 @@ Codex-агент использует эти project-local skills при раб�
 
 ## Текущий статус
 
-`Android + mesh-core working prototype / physical-device and security gates pending`.
+`Android + mesh-core working prototype / physical-device, WebRTC radio and security gates pending`.
 
-Последний стендовый APK: `build/apk/tactical-mesh-debug-0.3.9.apk`.
+Последний стендовый APK: `build/apk/tactical-mesh-debug-0.4.0.apk`.
 Результаты QR/Nearby проверки и product-readiness audit находятся в
 `docs/implementation/`.
 

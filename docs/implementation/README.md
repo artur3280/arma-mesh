@@ -21,7 +21,7 @@ mesh-core; не завершённый security-reviewed MVP и не product-rea
 | `ANDROID-BUILD-001` | `NFR-COMP-01` (build evidence) | Android application pins `minSdk=29`, `compileSdk/targetSdk=36`; debug APK is produced and signature-verified | `build/apk/tactical-mesh-debug.apk`, `SHA256SUMS` |
 | `ANDROID-ALERT-001` | `FR-ALERT-01…03`, `AC-09` | Ukrainian quick-alert presets, per-recipient encrypted `ALERT`, explicit `ALERT_ACK`, system-sound categories and accepted/not-accepted UI | `AlertModelsTest`, `alert-screen-evidence-0.2.0.md` |
 | `ANDROID-STEALTH-001` | `FR-STEALTH-01…04`, `AC-10` | Operator stealth profiles: quiet UI hardening, trusted-only pairing gate, passive radio/relay stop and quick-alert wake window | `StealthModelsTest`, `stealth-mode-evidence-0.2.2.md` |
-| `ANDROID-RADIO-VOICE-001` | `FR-RADIO-01…04`, `AC-11` | Dedicated Ukrainian `Рація` tab, visible listening channel, channel-aware recipient selection, microphone permission, press-to-talk OPUS/OGG packet capture, encrypted `RADIO` send, `RADIO_ACK` receipts and outgoing audio purge after successful delivery | `RadioModelsTest`, `radio-mesh-ai-evidence-0.3.0.md`, `radio-channel-presence-evidence-0.3.1.md`, `radio-send-retention-evidence-0.3.4.md` |
+| `ANDROID-RADIO-VOICE-001` | `FR-RADIO-01…04`, `AC-11`, ADR-0010 | Dedicated Ukrainian `Рація` tab, visible listening channel, channel-aware recipient selection, microphone permission, press-to-talk OPUS/OGG packet capture, encrypted `RADIO` send, `RADIO_ACK` receipts and no-retention radio history; WebRTC transport remains `OD-14` | `RadioModelsTest`, `radio-mesh-ai-evidence-0.3.0.md`, `radio-channel-presence-evidence-0.3.1.md`, `radio-chat-alert-hardening-evidence-0.4.0.md` |
 | `ANDROID-MESHAI-001` | `FR-MESHAI-01`, `AC-12` | Internal shortest-first/ranked next-hop routing policy shared by chat, alerts, radio voice and control frames; no LLM/cloud dependency and no radio UI block | `MeshAiModelsTest`, `radio-mesh-ai-evidence-0.3.0.md`, `internal-routing-evidence-0.3.5.md` |
 | `ANDROID-CALLSIGN-001` | `FR-CALLSIGN-03`, `AC-13` | Inline top-bar callsign editing, IME Done/focus-loss save, local persistence and encrypted trusted-peer profile update path | `radio-mesh-ai-evidence-0.3.0.md`, `callsign-edit-save-evidence-0.3.6.md` |
 | `ANDROID-READINESS-001` | `FR-READY-01`, `AC-14` | Ukrainian device-readiness screen with app-level permission preparation, Nearby/Play Services check, Bluetooth/Wi‑Fi/location/battery settings shortcuts, stealth blocker status and explicit no-manual-port guidance | `DeviceReadinessModelsTest`, `device-readiness-evidence-0.3.7.md` |
@@ -29,6 +29,8 @@ mesh-core; не завершённый security-reviewed MVP и не product-rea
 | `ANDROID-READINESS-NAV-001` | `FR-READY-01`, `AC-14`, `NFR-UX-01` | Device readiness moved from bottom navigation into `Вузли` behind `ГОТОВНІСТЬ ПРИСТРОЮ`; Wi‑Fi Direct BUSY reason now shown as operator-readable guidance | `device-readiness-navigation-evidence-0.3.9.md` |
 | `ANDROID-DISCONNECT-001` | `FR-DISCONNECT-01…03`, ADR-0008 | Devices UI destructive disconnect, local purge, pending encrypted `CONTACT_REVOKE` and encrypted `CONTACT_REVOKE_ACK` cleanup | `ContactDisconnectModelsTest`, `radio-playback-disconnect-evidence-0.3.2.md` |
 | `ANDROID-CHAT-DELETE-001` | `FR-MSG-02`, `AC-07A` | Ukrainian destructive delete-chat action in chat list/conversation, local conversation purge, contact/session retention and pending ACK cleanup | `ChatModelsTest`, `chat-deletion-evidence-0.3.3.md` |
+| `ANDROID-CHAT-MEDIA-001` | `FR-MSG-03…05`, `FR-SIGNAL-01` | Ukrainian chat emoji chips, gallery image/photo capture with captions, bounded image payload codec, 60-second retry loop with manual retry action, approximate route distance hint and live header signal scale | `ChatPayloadModelsTest`, `radio-chat-alert-hardening-evidence-0.4.0.md` |
+| `ANDROID-ALERT-HARDEN-001` | `FR-ALERT-04` | Quick-alert repeat sends create fresh sent-alert state; incoming alert playback maximizes the selected system audio stream before playing ringtone/notification/alarm | `AlertModelsTest`, `radio-chat-alert-hardening-evidence-0.4.0.md` |
 | `ANDROID-PERM-001` | `FR-DISC-01`, UX section 5 | Runtime permissions для Bluetooth/Wi-Fi/location по API level и отдельный camera flow | build/lint; device acceptance pending |
 | `ANDROID-PAIR-001` | `FR-PAIR-01`, AC-02 (частично) | Show QR, camera QR scanner, Nearby discovery и двухстороннее SAS-подтверждение | two-device acceptance pending |
 | `ANDROID-RADIO-001` | `FR-DISC-01`, ADR-0002 | Nearby `P2P_CLUSTER`: advertise/discover и reconnect известных peers | OD-01 evidence pending |
@@ -49,6 +51,9 @@ plaintext, ключи, QR или полные идентификаторы (`NFR
   contact keys и историю через encrypted preferences с Android Keystore.
 - Production constants, retry/backoff/retention и performance gates: `OD-04`
   требует hardware benchmark.
+- WebRTC production radio transport: `OD-14` требует отдельного dependency,
+  offline signaling/ICE и two-device proof; текущий 0.4.0 build остаётся
+  packetized no-retention PTT.
 - AC-01…AC-08 как целостный MVP: необходим physical-device runbook и
   независимый security review.
 
@@ -114,6 +119,9 @@ artifact, подписанный стандартным debug key; он не я�
 
 Проверка переноса готовности в экран узлов 0.3.9:
 [`device-readiness-navigation-evidence-0.3.9.md`](device-readiness-navigation-evidence-0.3.9.md).
+
+Проверка no-retention radio, chat media/retry, alert volume и signal header 0.4.0:
+[`radio-chat-alert-hardening-evidence-0.4.0.md`](radio-chat-alert-hardening-evidence-0.4.0.md).
 
 Фактический аудит product-ready gates:
 [`product-readiness-audit-0.1.2.md`](product-readiness-audit-0.1.2.md).

@@ -183,6 +183,9 @@
     <string name="readiness_microphone_title">Мікрофон для рації</string>
     <string name="readiness_microphone_ready">Мікрофон доступний для push-to-talk запису.</string>
     <string name="readiness_microphone_required">Надайте доступ до мікрофона, щоб записувати voice packet у режимі рації.</string>
+    <string name="readiness_notifications_title">Локальні push-сповіщення</string>
+    <string name="readiness_notifications_ready">Сповіщення доступні для нових повідомлень і тривог.</string>
+    <string name="readiness_notifications_required">Надайте дозвіл на сповіщення, щоб бачити повідомлення і тривоги поза відкритим екраном застосунку.</string>
     <string name="readiness_bluetooth_title">Bluetooth</string>
     <string name="readiness_bluetooth_ready">Bluetooth увімкнений або доступний для Nearby.</string>
     <string name="readiness_bluetooth_required">Увімкніть Bluetooth у системних налаштуваннях.</string>
@@ -246,4 +249,16 @@
     <string name="alert_status_not_accepted">Не прийняв</string>
     <string name="alert_from">Відправник: %1$s</string>
     <string name="alert_accept">ПРИЙНЯВ</string>
+
+    <string name="notification_permission_denied">Дозвіл на сповіщення не надано. Локальні push-сповіщення недоступні.</string>
+    <string name="notification_channel_messages">Повідомлення mesh</string>
+    <string name="notification_channel_messages_desc">Локальні сповіщення про нові захищені повідомлення.</string>
+    <string name="notification_channel_alerts">Тривоги mesh</string>
+    <string name="notification_channel_alerts_desc">Локальні сповіщення про швидкі тривоги від довірених вузлів.</string>
+    <string name="notification_message_title">Повідомлення від %1$s</string>
+    <string name="notification_message_media">Нове повідомлення з вкладенням</string>
+    <string name="notification_message_generic">Нове повідомлення</string>
+    <string name="notification_alert_title">Тривога: %1$s</string>
+    <string name="notification_alert_from">Відправник: %1$s</string>
+    <string name="notification_public_text">Нове локальне mesh-сповіщення</string>
 </resources>

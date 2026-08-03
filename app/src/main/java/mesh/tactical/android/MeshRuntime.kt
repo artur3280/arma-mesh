@@ -156,6 +156,7 @@ private fun shortSas(a: String, b: String): String {
 
 class MeshRuntime(context: Context, callsign: String) {
     private val appContext = context.applicationContext
+    private val notifier = MeshNotifier(appContext)
     private val prefs: SharedPreferences = EncryptedSharedPreferences.create(
         appContext,
         PREFS_NAME,
@@ -216,6 +217,7 @@ class MeshRuntime(context: Context, callsign: String) {
     val state: StateFlow<MeshUiState> = _state.asStateFlow()
 
     init {
+        notifier.ensureChannels()
         restore()
         publishState()
     }
@@ -445,6 +447,7 @@ class MeshRuntime(context: Context, callsign: String) {
                 ),
                 from,
             )
+            notifier.notifyMessage(contact.callsign, parsed.body, parsed.attachment != null)
         } else if (activePolicy().relayAllowed) {
             hops -= 1
             json.put("hops", hops)
@@ -480,7 +483,7 @@ class MeshRuntime(context: Context, callsign: String) {
             val payload = runCatching { JSONObject(plaintext) }.getOrNull() ?: return
             val icon = runCatching { AlertIconType.valueOf(payload.getString("icon")) }.getOrNull() ?: return
             val sound = runCatching { AlertSoundType.valueOf(payload.getString("sound")) }.getOrNull() ?: return
-            _state.update { current -> current.copy(incomingAlert = IncomingAlert(
+            val incoming = IncomingAlert(
                 alertId = alertId,
                 sentAlertId = payload.optString("sentAlertId"),
                 fromContactId = from,
@@ -489,7 +492,9 @@ class MeshRuntime(context: Context, callsign: String) {
                 message = payload.optString("message").take(512),
                 icon = icon,
                 sound = sound,
-            )) }
+            )
+            _state.update { current -> current.copy(incomingAlert = incoming) }
+            notifier.notifyAlert(incoming)
         } else if (activePolicy().relayAllowed) {
             hops -= 1
             json.put("hops", hops)

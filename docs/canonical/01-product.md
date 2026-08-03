@@ -81,6 +81,10 @@ Android-устройств в условиях отсутствия или на�
 - `FR-MSG-05`: возле времени сообщения UI показывает приблизительную дистанцию
   route hint без заявления точного RSSI/метров, если transport API не даёт
   подтверждённого измерения.
+- `FR-NOTIF-01`: входящие chat messages и quick alerts создают локальные
+  Android notifications без FCM, cloud push, аккаунта или интернет-зависимости.
+  На Android 13+ приложение запрашивает `POST_NOTIFICATIONS`; lock-screen
+  версия notification не раскрывает plaintext содержимое.
 - `FR-ALERT-01`: оператор может создать локальный пресет тревоги с типом,
   названием, текстом, системной категорией звука и набором trusted contacts.
 - `FR-ALERT-02`: отправитель передаёт отдельный зашифрованный alert payload
@@ -119,6 +123,9 @@ Android-устройств в условиях отсутствия или на�
   contacts, чей последний известный listening channel совпадает; `GLOBAL` и
   `COMMAND` адресуют всех trusted contacts, а `PRIVATE` требует выбора одного
   trusted contact и не меняет listening channel отправителя.
+- `FR-RADIO-05`: PTT даёт короткий системный radio-like tone при начале записи
+  и отдельный tone при завершении/попытке отправки без создания или хранения
+  дополнительных audio recordings.
 - `FR-MESHAI-01`: runtime содержит rule-based Mesh AI routing policy без LLM:
   для chat, alert, radio voice и control payloads выбирает direct shortest path,
   известный shortest next-hop по topology tree или один ranked fallback next-hop

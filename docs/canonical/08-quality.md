@@ -82,9 +82,10 @@ battery, process death и no-internet acceptance выполняются на ф�
 | `FR-MSG-01` | AC-03; session test vectors + direct physical-device E2E |
 | `FR-MSG-02` | AC-07A; local deletion model/unit test + emulator UI confirmation smoke |
 | `FR-MSG-03…05` | chat payload codec unit tests, media size guard, emulator UI smoke, physical-device media E2E pending |
+| `FR-NOTIF-01` | build/lint permission manifest check, emulator notification-permission smoke, physical-device lock-screen/privacy evidence pending |
 | `FR-ALERT-01…04` | AC-09; preset persistence + two-device alert/explicit acknowledgement E2E; max-volume behavior verified on device |
 | `FR-STEALTH-01…04` | AC-10; policy unit tests, emulator UI smoke, physical radio/battery evidence before product-ready |
-| `FR-RADIO-01…04` | AC-11; radio models unit tests including no-retention history, emulator UI/microphone-permission/channel-presence smoke, two-device transient audio packet/ACK E2E and WebRTC transport pending |
+| `FR-RADIO-01…05` | AC-11; radio models unit tests including no-retention history, emulator UI/microphone-permission/channel-presence/tone smoke, two-device transient audio packet/ACK E2E and WebRTC transport pending |
 | `FR-MESHAI-01` | AC-12; deterministic scoring/priority unit tests, physical route-quality evidence pending |
 | `FR-CALLSIGN-03` | AC-13; inline UI smoke + encrypted profile update two-device evidence pending |
 | `FR-SIGNAL-01` | runtime state UI smoke + physical-device link/discovery transition evidence pending |

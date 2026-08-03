@@ -31,6 +31,7 @@ mesh-core; не завершённый security-reviewed MVP и не product-rea
 | `ANDROID-CHAT-DELETE-001` | `FR-MSG-02`, `AC-07A` | Ukrainian destructive delete-chat action in chat list/conversation, local conversation purge, contact/session retention and pending ACK cleanup | `ChatModelsTest`, `chat-deletion-evidence-0.3.3.md` |
 | `ANDROID-CHAT-MEDIA-001` | `FR-MSG-03…05`, `FR-SIGNAL-01` | Ukrainian chat emoji chips, gallery image/photo capture with captions, bounded image payload codec, 60-second retry loop with manual retry action, approximate route distance hint and live header signal scale | `ChatPayloadModelsTest`, `radio-chat-alert-hardening-evidence-0.4.0.md` |
 | `ANDROID-ALERT-HARDEN-001` | `FR-ALERT-04` | Quick-alert repeat sends create fresh sent-alert state; incoming alert playback maximizes the selected system audio stream before playing ringtone/notification/alarm | `AlertModelsTest`, `radio-chat-alert-hardening-evidence-0.4.0.md` |
+| `ANDROID-NOTIFY-001` | `FR-NOTIF-01`, `FR-RADIO-05` | Local Android notification channels for incoming chat/alerts, Android 13+ notification permission readiness check, private lock-screen public notification, and radio PTT start/end tones through system `ToneGenerator` | `notifications-radio-tones-evidence-0.4.1.md` |
 | `ANDROID-PERM-001` | `FR-DISC-01`, UX section 5 | Runtime permissions для Bluetooth/Wi-Fi/location по API level и отдельный camera flow | build/lint; device acceptance pending |
 | `ANDROID-PAIR-001` | `FR-PAIR-01`, AC-02 (частично) | Show QR, camera QR scanner, Nearby discovery и двухстороннее SAS-подтверждение | two-device acceptance pending |
 | `ANDROID-RADIO-001` | `FR-DISC-01`, ADR-0002 | Nearby `P2P_CLUSTER`: advertise/discover и reconnect известных peers | OD-01 evidence pending |
@@ -122,6 +123,9 @@ artifact, подписанный стандартным debug key; он не я�
 
 Проверка no-retention radio, chat media/retry, alert volume и signal header 0.4.0:
 [`radio-chat-alert-hardening-evidence-0.4.0.md`](radio-chat-alert-hardening-evidence-0.4.0.md).
+
+Проверка локальных notifications и radio tones 0.4.1:
+[`notifications-radio-tones-evidence-0.4.1.md`](notifications-radio-tones-evidence-0.4.1.md).
 
 Фактический аудит product-ready gates:
 [`product-readiness-audit-0.1.2.md`](product-readiness-audit-0.1.2.md).

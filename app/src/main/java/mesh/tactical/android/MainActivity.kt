@@ -14,10 +14,13 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
@@ -188,6 +191,12 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
     var audioPermissionGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
+    var notificationPermissionGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        )
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val incomingRadioPlayers = remember { mutableStateListOf<MediaPlayer>() }
     val radioPermissions = remember {
@@ -209,6 +218,12 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
     val readinessPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         audioPermissionGranted = result[Manifest.permission.RECORD_AUDIO]
             ?: (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+        notificationPermissionGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            result[Manifest.permission.POST_NOTIFICATIONS]
+                ?: (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+        } else {
+            true
+        }
         runtime.setPermissionsGranted(radioGranted())
     }
     val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
@@ -261,6 +276,10 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
     val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         audioPermissionGranted = granted
         if (!granted) scanResultMessage = context.getString(R.string.radio_permission_denied)
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notificationPermissionGranted = granted || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+        if (!notificationPermissionGranted) scanResultMessage = context.getString(R.string.notification_permission_denied)
     }
 
     LaunchedEffect(runtime) { runtime.setPermissionsGranted(radioGranted()) }
@@ -488,10 +507,16 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
                         state = state,
                         wifiDirectState = wifiDirectState,
                         radioPermissions = radioPermissions,
+                        notificationPermissionGranted = notificationPermissionGranted,
                         onBack = { showDeviceReadiness = false },
                         onPreparePermissions = {
+                            val notificationPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                emptyArray()
+                            }
                             readinessPermissionLauncher.launch(
-                                (radioPermissions + Manifest.permission.CAMERA + Manifest.permission.RECORD_AUDIO)
+                                (radioPermissions + Manifest.permission.CAMERA + Manifest.permission.RECORD_AUDIO + notificationPermission)
                                     .distinct()
                                     .toTypedArray()
                             )
@@ -499,6 +524,11 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
                         onRequestRadioPermissions = { radioPermissionLauncher.launch(radioPermissions) },
                         onRequestCameraPermission = { readinessCameraPermissionLauncher.launch(Manifest.permission.CAMERA) },
                         onRequestAudioPermission = { audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                        onRequestNotificationPermission = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
                         onOpenBluetoothSettings = { context.openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS) },
                         onOpenWifiSettings = { context.openSystemSettings(Settings.ACTION_WIFI_SETTINGS) },
                         onOpenLocationSettings = { context.openSystemSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
@@ -620,6 +650,20 @@ private fun maximizeAlertVolume(context: Context, sound: AlertSoundType) {
     runCatching { audioManager.setStreamVolume(stream, audioManager.getStreamMaxVolume(stream), 0) }
 }
 
+private fun playRadioStartTone() {
+    playRadioTone(ToneGenerator.TONE_PROP_BEEP, 90)
+}
+
+private fun playRadioEndTone() {
+    playRadioTone(ToneGenerator.TONE_PROP_ACK, 140)
+}
+
+private fun playRadioTone(toneType: Int, durationMs: Int) {
+    val tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 100) }.getOrNull() ?: return
+    tone.startTone(toneType, durationMs)
+    Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, durationMs.toLong() + 80L)
+}
+
 private fun playRadioBase64(context: Context, audioBase64: String, activePlayers: MutableList<MediaPlayer>) {
     val bytes = runCatching { Base64.getUrlDecoder().decode(audioBase64) }.getOrNull() ?: return
     val file = File.createTempFile("radio-play-", ".ogg", context.cacheDir)
@@ -700,11 +744,13 @@ private fun DeviceReadinessScreen(
     state: MeshUiState,
     wifiDirectState: WifiDirectUiState,
     radioPermissions: Array<String>,
+    notificationPermissionGranted: Boolean,
     onBack: (() -> Unit)? = null,
     onPreparePermissions: () -> Unit,
     onRequestRadioPermissions: () -> Unit,
     onRequestCameraPermission: () -> Unit,
     onRequestAudioPermission: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
     onOpenBluetoothSettings: () -> Unit,
     onOpenWifiSettings: () -> Unit,
     onOpenLocationSettings: () -> Unit,
@@ -716,14 +762,16 @@ private fun DeviceReadinessScreen(
 ) {
     val context = LocalContext.current
     var refreshTick by remember { mutableIntStateOf(0) }
-    val items = remember(refreshTick, state.permissionsGranted, state.stealthMode, state.stealthWakeActive) {
+    val items = remember(refreshTick, state.permissionsGranted, state.stealthMode, state.stealthWakeActive, notificationPermissionGranted) {
         buildReadinessItems(
             context = context,
             state = state,
             radioPermissions = radioPermissions,
+            notificationPermissionGranted = notificationPermissionGranted,
             onRequestRadioPermissions = onRequestRadioPermissions,
             onRequestCameraPermission = onRequestCameraPermission,
             onRequestAudioPermission = onRequestAudioPermission,
+            onRequestNotificationPermission = onRequestNotificationPermission,
             onOpenBluetoothSettings = onOpenBluetoothSettings,
             onOpenWifiSettings = onOpenWifiSettings,
             onOpenLocationSettings = onOpenLocationSettings,
@@ -864,9 +912,11 @@ private fun buildReadinessItems(
     context: Context,
     state: MeshUiState,
     radioPermissions: Array<String>,
+    notificationPermissionGranted: Boolean,
     onRequestRadioPermissions: () -> Unit,
     onRequestCameraPermission: () -> Unit,
     onRequestAudioPermission: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
     onOpenBluetoothSettings: () -> Unit,
     onOpenWifiSettings: () -> Unit,
     onOpenLocationSettings: () -> Unit,
@@ -917,6 +967,14 @@ private fun buildReadinessItems(
             if (microphoneGranted) DeviceReadinessStatus.READY else DeviceReadinessStatus.ACTION_REQUIRED,
             if (microphoneGranted) null else context.getString(R.string.permissions_grant),
             if (microphoneGranted) null else onRequestAudioPermission,
+        ),
+        ReadinessUiItem(
+            DeviceReadinessCheckId.NOTIFICATION_PERMISSION,
+            context.getString(R.string.readiness_notifications_title),
+            context.getString(if (notificationPermissionGranted) R.string.readiness_notifications_ready else R.string.readiness_notifications_required),
+            if (notificationPermissionGranted) DeviceReadinessStatus.READY else DeviceReadinessStatus.ACTION_REQUIRED,
+            if (notificationPermissionGranted) null else context.getString(R.string.permissions_grant),
+            if (notificationPermissionGranted) null else onRequestNotificationPermission,
         ),
         ReadinessUiItem(
             DeviceReadinessCheckId.BLUETOOTH_RADIO,
@@ -1547,13 +1605,17 @@ private fun RadioScreen(
                                         operationMessage = context.getString(R.string.radio_record_failed)
                                         return@detectTapGestures
                                     }
+                                    playRadioStartTone()
                                     recording = true
                                     val released = tryAwaitRelease()
                                     val recorded = recorder.stop()
                                     recording = false
                                     if (released && recorded != null) {
                                         val ok = onSend(channel, recorded.bytes, recorded.durationMs, privateContactId)
+                                        playRadioEndTone()
                                         if (!ok) operationMessage = context.getString(R.string.radio_send_failed)
+                                    } else {
+                                        playRadioEndTone()
                                     }
                                 })
                             },

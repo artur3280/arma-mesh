@@ -155,12 +155,28 @@ packages/interfaces, затем modules там, где они дают testabili
 9. Получатель сохраняет входящий radio message, воспроизводит его только по
    transient runtime event, не записывает audio bytes в историю и отправляет
    encrypted `RADIO_ACK`.
-10. Отправитель обновляет per-recipient status; `Delivered` требует receipt.
+10. UI воспроизводит короткий start tone при начале PTT и end tone после
+    release/attempted send через system `ToneGenerator`; эти tones не
+    записываются и не входят в payload.
+11. Отправитель обновляет per-recipient status; `Delivered` требует receipt.
 
 Radio packet не является streaming session. Целевой WebRTC PeerConnection
 transport требует отдельного signaling/ICE design поверх encrypted mesh control
 frames и physical-device benchmark; нельзя делать latency/SLA claims до этого
 gate.
+
+## 5B. Локальные Android notifications
+
+1. Runtime принимает encrypted `CHAT` или `ALERT`, decrypt выполняется только на
+   целевом trusted endpoint.
+2. После локального принятия payload создаётся Android notification через
+   `NotificationManager` и local channel.
+3. На Android 13+ notification публикуется только если оператор дал
+   `POST_NOTIFICATIONS`.
+4. Notification является local UI side effect. Она не использует FCM/cloud push,
+   не меняет mesh delivery semantics и не считается транспортом.
+5. Lock-screen public version notification не содержит plaintext message/alert
+   body.
 
 ## 6. Поток входящего envelope
 

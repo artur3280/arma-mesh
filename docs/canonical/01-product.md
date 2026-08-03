@@ -128,17 +128,19 @@ Android-устройств в условиях отсутствия или на�
   дополнительных audio recordings.
 - `FR-RADIO-06`: при старте PTT приложение выбирает доступный входной
   audio-route для рации: Bluetooth-гарнитура, проводовая гарнитура,
-  USB-гарнитура, затем встроенный микрофон. UI показывает выбранный маршрут.
-  Выбор маршрута не должен сохранять audio bytes и не должен добавлять
-  internet/cloud dependency.
+  USB-гарнитура, затем встроенный микрофон. UI не показывает отдельную карточку
+  audio-route; при подключённой гарнитуре возле шкалы сигнала в header
+  отображается компактная иконка. Выбор маршрута не должен сохранять audio
+  bytes и не должен добавлять internet/cloud dependency.
 - `FR-MESHAI-01`: runtime содержит rule-based Mesh AI routing policy без LLM:
   для chat, alert, radio voice и control payloads выбирает direct shortest path,
   известный shortest next-hop по topology tree или один ranked fallback next-hop
   по trusted/connected/freshness/delivery-history/priority metrics. Это
   внутренний network optimizer, не отдельный блок radio UI.
 - `FR-SIGNAL-01`: верхняя панель возле позывного показывает горизонтальную
-  шкалу качества текущего local mesh signal по live runtime state: permissions,
-  transport health, discovery и active links.
+  шкалу качества текущего local mesh signal по короткому lightweight ping к
+  ближайшему активному соседнему устройству. Ping cadence — не чаще одного
+  pending ping раз в 2 секунды; при отсутствии active link ping не отправляется.
 - `FR-RELAY-01`: envelope может пройти минимум через два приложения-реле.
 - `FR-RELAY-02`: реле выполняет дедупликацию, decrement hop limit, store,
   retry, forward и удаление по receipt/expiry. Очередь использует общий

@@ -399,6 +399,7 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
                             },
                         )
                         SignalLevelBar(state)
+                        HeadsetHeaderIndicator()
                     }
                 },
                 actions = {
@@ -611,13 +612,7 @@ private fun PressFeedbackScale(interactionSource: MutableInteractionSource): Flo
 
 @Composable
 private fun SignalLevelBar(state: MeshUiState) {
-    val level = when {
-        state.activeLinks >= 3 -> 4
-        state.activeLinks >= 1 -> 3
-        state.knownDiscoveredPeers > 0 || state.discoveredPeers > 0 -> 2
-        state.permissionsGranted && state.transportHealthy -> 1
-        else -> 0
-    }
+    val level = state.signalLevel.coerceIn(0, 4)
     Row(
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -635,6 +630,32 @@ private fun SignalLevelBar(state: MeshUiState) {
                     )
             )
         }
+    }
+}
+
+@Composable
+private fun HeadsetHeaderIndicator() {
+    val context = LocalContext.current
+    val routeManager = remember { RadioAudioRouteManager(context.applicationContext) }
+    var routeSnapshot by remember { mutableStateOf(routeManager.snapshot()) }
+
+    DisposableEffect(routeManager) {
+        val callback = routeManager.register {
+            routeSnapshot = routeManager.snapshot()
+        }
+        routeSnapshot = routeManager.snapshot()
+        onDispose { routeManager.unregister(callback) }
+    }
+
+    if (routeSnapshot.headsetAvailable) {
+        Text(
+            text = "🎧",
+            color = TacticalGreen,
+            fontSize = 16.sp,
+            modifier = Modifier
+                .background(Panel, RoundedCornerShape(8.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        )
     }
 }
 
@@ -1646,9 +1667,6 @@ private fun RadioScreen(
             }
         }
         item {
-            RadioAudioRouteCard(routeSnapshot)
-        }
-        item {
             ExposedDropdownMenuBox(expanded = channelExpanded, onExpandedChange = { channelExpanded = it }) {
                 OutlinedTextField(
                     value = radioChannelLabel(channel),
@@ -1716,42 +1734,6 @@ private fun RadioScreen(
 }
 
 @Composable
-private fun RadioAudioRouteCard(snapshot: RadioAudioRouteSnapshot) {
-    val selectedLabel = radioAudioRouteLabel(snapshot.selected.kind)
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.radio_audio_route_title), color = TacticalGreen, fontWeight = FontWeight.Bold)
-            Text(
-                stringResource(
-                    R.string.radio_audio_route_selected,
-                    selectedLabel,
-                    snapshot.selected.productName,
-                ),
-                color = HighContrastText,
-            )
-            Text(
-                stringResource(
-                    if (snapshot.headsetAvailable) {
-                        R.string.radio_audio_route_headset_ready
-                    } else {
-                        R.string.radio_audio_route_builtin_only
-                    },
-                ),
-                color = androidx.compose.ui.graphics.Color.LightGray,
-                fontSize = 12.sp,
-            )
-            snapshot.routes.take(MAX_VISIBLE_AUDIO_ROUTES).forEach { route ->
-                Text(
-                    "• ${radioAudioRouteLabel(route.kind)} · ${route.productName}",
-                    color = androidx.compose.ui.graphics.Color.Gray,
-                    fontSize = 12.sp,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun RadioMessageCard(message: RadioMessage) {
     val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(message.createdAtEpochMs))
     val status = when (message.state) {
@@ -1804,17 +1786,6 @@ private fun radioReceiptLabel(state: RadioReceiptState): String = stringResource
     RadioReceiptState.DELIVERED -> R.string.radio_receipt_delivered
     RadioReceiptState.NOT_DELIVERED -> R.string.radio_receipt_failed
 })
-
-@Composable
-private fun radioAudioRouteLabel(kind: RadioAudioRouteKind): String = stringResource(when (kind) {
-    RadioAudioRouteKind.BLUETOOTH_HEADSET -> R.string.radio_audio_route_bluetooth
-    RadioAudioRouteKind.WIRED_HEADSET -> R.string.radio_audio_route_wired
-    RadioAudioRouteKind.USB_HEADSET -> R.string.radio_audio_route_usb
-    RadioAudioRouteKind.BUILTIN_MIC -> R.string.radio_audio_route_builtin
-    RadioAudioRouteKind.OTHER -> R.string.radio_audio_route_external
-})
-
-private const val MAX_VISIBLE_AUDIO_ROUTES = 5
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)

@@ -88,7 +88,7 @@ battery, process death и no-internet acceptance выполняются на ф�
 | `FR-RADIO-01…06` | AC-11; radio models and audio-route unit tests including no-retention history, emulator UI/microphone-permission/channel-presence/tone/headset-route smoke, physical wired/Bluetooth headset capture, two-device transient audio packet/ACK E2E and WebRTC transport pending |
 | `FR-MESHAI-01` | AC-12; deterministic scoring/priority unit tests, physical route-quality evidence pending |
 | `FR-CALLSIGN-03` | AC-13; inline UI smoke + encrypted profile update two-device evidence pending |
-| `FR-SIGNAL-01` | runtime state UI smoke + physical-device link/discovery transition evidence pending |
+| `FR-SIGNAL-01` | signal ping cadence/latency unit tests, emulator header smoke, physical-device ping latency evidence pending |
 | `FR-RELAY-01` | AC-04; adjacency-backed A–R1—R2—B run |
 | `FR-RELAY-02` | AC-05, AC-06, AC-07; queue priority/retry policy unit tests, restart/cycle/expiry/cleanup tests, physical queue pressure run pending |
 | `FR-ACK-01` | AC-07; forged/late/duplicate receipt tests |

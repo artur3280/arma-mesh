@@ -171,6 +171,19 @@ transport требует отдельного signaling/ICE design поверх 
 frames и physical-device benchmark; нельзя делать latency/SLA claims до этого
 gate.
 
+## 5D. Поток signal ping
+
+1. Runtime запускает lightweight ping loop с cadence 2 секунды.
+2. Если active link отсутствует или уже есть pending ping, новый ping не
+   отправляется.
+3. Для ping выбирается ближайший текущий link через тот же локальный ranking,
+   что используется для rule-based routing.
+4. `PING`/`PONG` являются короткими local control frames без chat/radio
+   plaintext payload.
+5. `PONG` обновляет latency, freshness timestamp и 0–4 уровень шкалы в header.
+6. Если `PONG` устарел или link пропал, шкала возвращается к 0 до следующего
+   успешного ping.
+
 ## 5B. Локальные Android notifications
 
 1. Runtime принимает encrypted `CHAT` или `ALERT`, decrypt выполняется только на

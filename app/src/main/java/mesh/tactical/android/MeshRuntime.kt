@@ -131,6 +131,9 @@ data class MeshUiState(
     val activeLinks: Int = 0,
     val discoveredPeers: Int = 0,
     val knownDiscoveredPeers: Int = 0,
+    val signalLevel: Int = 0,
+    val signalLatencyMs: Long? = null,
+    val signalLastPongAtEpochMs: Long? = null,
     val relayEnabled: Boolean = true,
     val relayedFrames: Int = 0,
     val meshAiSummary: String = "Mesh AI: очікує локальних лінків",
@@ -185,6 +188,7 @@ class MeshRuntime(context: Context, callsign: String) {
     private val pendingAcks = ConcurrentHashMap<String, Pair<String, String>>()
     private val pendingAlertAcks = ConcurrentHashMap<String, Pair<String, String>>()
     private val pendingRadioAcks = ConcurrentHashMap<String, Pair<String, String>>()
+    private val pendingSignalPings = ConcurrentHashMap<String, Long>()
     private val alertPresets = ConcurrentHashMap<String, AlertPreset>()
     private val sentAlerts = ConcurrentHashMap<String, SentAlert>()
     private val pendingConnectionEndpoints = ConcurrentHashMap.newKeySet<String>()
@@ -194,6 +198,7 @@ class MeshRuntime(context: Context, callsign: String) {
     private val pendingKeys = ConcurrentHashMap<String, String>()
     private val deliverySuccess = ConcurrentHashMap<String, Int>()
     private val deliveryFailure = ConcurrentHashMap<String, Int>()
+    @Volatile private var lastSignalPingSentAtEpochMs: Long? = null
     @Volatile private var currentCallsign = callsign
     @Volatile private var currentRadioChannel = runCatching {
         RadioChannel.valueOf(prefs.getString(PREFS_RADIO_CHANNEL, RadioChannel.GLOBAL.name) ?: RadioChannel.GLOBAL.name)
@@ -216,6 +221,7 @@ class MeshRuntime(context: Context, callsign: String) {
     init {
         notifier.ensureChannels()
         restore()
+        startSignalPingLoop()
         publishState()
     }
 
@@ -280,7 +286,18 @@ class MeshRuntime(context: Context, callsign: String) {
         discoveryActive = false
         connectedEndpoints.toList().forEach(client::disconnectFromEndpoint)
         connectedEndpoints.clear()
-        _state.update { it.copy(transportHealthy = false, activeLinks = 0, error = reason) }
+        pendingSignalPings.clear()
+        lastSignalPingSentAtEpochMs = null
+        _state.update {
+            it.copy(
+                transportHealthy = false,
+                activeLinks = 0,
+                signalLevel = 0,
+                signalLatencyMs = null,
+                signalLastPongAtEpochMs = null,
+                error = reason,
+            )
+        }
         publishStealth(activePolicy())
     }
 
@@ -335,6 +352,11 @@ class MeshRuntime(context: Context, callsign: String) {
             _state.update { it.copy(lastTransportEvent = "disconnected") }
             connectedEndpoints.remove(endpointId)
             endpointToDevice.remove(endpointId)?.let(deviceToEndpoint::remove)
+            if (connectedEndpoints.isEmpty()) {
+                pendingSignalPings.clear()
+                lastSignalPingSentAtEpochMs = null
+                _state.update { it.copy(signalLevel = 0, signalLatencyMs = null, signalLastPongAtEpochMs = null) }
+            }
             publishState()
         }
     }
@@ -413,6 +435,65 @@ class MeshRuntime(context: Context, callsign: String) {
             "PROFILE" -> receiveProfile(endpointId, json)
             "CONTACT_REVOKE" -> receiveContactRevoke(endpointId, json)
             "CONTACT_REVOKE_ACK" -> receiveContactRevokeAck(endpointId, json)
+            "PING" -> receiveSignalPing(endpointId, json)
+            "PONG" -> receiveSignalPong(json)
+        }
+    }
+
+    private fun startSignalPingLoop() {
+        scope.launch {
+            while (true) {
+                delay(SIGNAL_PING_INTERVAL_MS)
+                sendSignalPingIfNeeded()
+            }
+        }
+    }
+
+    private fun sendSignalPingIfNeeded() {
+        val now = System.currentTimeMillis()
+        pendingSignalPings.entries.removeIf { now - it.value > SIGNAL_PING_TIMEOUT_MS }
+        val fresh = isSignalPingFresh(now, _state.value.signalLastPongAtEpochMs)
+        if (!fresh && _state.value.signalLevel != 0) {
+            _state.update { it.copy(signalLevel = 0, signalLatencyMs = null) }
+        }
+        if (!shouldSendSignalPing(now, lastSignalPingSentAtEpochMs, connectedEndpoints.size, pendingSignalPings.size)) return
+        val endpointId = nearestSignalEndpoint(now) ?: return
+        val pingId = UUID.randomUUID().toString()
+        pendingSignalPings[pingId] = now
+        lastSignalPingSentAtEpochMs = now
+        sendJson(endpointId, JSONObject().apply {
+            put("type", "PING")
+            put("pingId", pingId)
+        }, reportFailure = false)
+    }
+
+    private fun nearestSignalEndpoint(nowEpochMs: Long): String? =
+        rankMeshLinks(linkSnapshots(null), nowEpochMs, MeshTrafficClass.CONTROL)
+            .firstOrNull()
+            ?.endpointId
+
+    private fun receiveSignalPing(endpointId: String, json: JSONObject) {
+        val pingId = json.optString("pingId")
+        if (pingId.isBlank()) return
+        sendJson(endpointId, JSONObject().apply {
+            put("type", "PONG")
+            put("pingId", pingId)
+        }, reportFailure = false)
+    }
+
+    private fun receiveSignalPong(json: JSONObject) {
+        val pingId = json.optString("pingId")
+        val sentAt = pendingSignalPings.remove(pingId) ?: return
+        val now = System.currentTimeMillis()
+        val latency = (now - sentAt).coerceAtLeast(1L)
+        val level = signalLevelFromPingLatencyMs(latency, fresh = true)
+        _state.update {
+            it.copy(
+                signalLevel = level,
+                signalLatencyMs = latency,
+                signalLastPongAtEpochMs = now,
+                lastTransportEvent = "signal-pong:${latency}ms",
+            )
         }
     }
 
@@ -1016,9 +1097,11 @@ class MeshRuntime(context: Context, callsign: String) {
         return true
     }
 
-    private fun sendJson(endpointId: String, json: JSONObject) {
-        client.sendPayload(endpointId, Payload.fromBytes(json.toString().toByteArray(Charsets.UTF_8)))
-            .addOnFailureListener { fail("Помилка передачі Nearby", it) }
+    private fun sendJson(endpointId: String, json: JSONObject, reportFailure: Boolean = true) {
+        val task = client.sendPayload(endpointId, Payload.fromBytes(json.toString().toByteArray(Charsets.UTF_8)))
+        if (reportFailure) {
+            task.addOnFailureListener { fail("Помилка передачі Nearby", it) }
+        }
     }
 
     private fun routeFrame(contactId: String, frame: JSONObject, trafficClass: MeshTrafficClass) {

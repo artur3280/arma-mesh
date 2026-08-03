@@ -22,7 +22,7 @@ mesh-core; не завершённый security-reviewed MVP и не product-rea
 | `ANDROID-ALERT-001` | `FR-ALERT-01…03`, `AC-09` | Ukrainian quick-alert presets, per-recipient encrypted `ALERT`, explicit `ALERT_ACK`, system-sound categories and accepted/not-accepted UI | `AlertModelsTest`, `alert-screen-evidence-0.2.0.md` |
 | `ANDROID-STEALTH-001` | `FR-STEALTH-01…04`, `AC-10` | Operator stealth profiles: quiet UI hardening, trusted-only pairing gate, passive radio/relay stop and quick-alert wake window | `StealthModelsTest`, `stealth-mode-evidence-0.2.2.md` |
 | `ANDROID-RADIO-VOICE-001` | `FR-RADIO-01…04`, `AC-11`, ADR-0010 | Dedicated Ukrainian `Рація` tab, visible listening channel, channel-aware recipient selection, microphone permission, press-to-talk OPUS/OGG packet capture, encrypted `RADIO` send, `RADIO_ACK` receipts and no-retention radio history; WebRTC transport remains `OD-14` | `RadioModelsTest`, `radio-mesh-ai-evidence-0.3.0.md`, `radio-channel-presence-evidence-0.3.1.md`, `radio-chat-alert-hardening-evidence-0.4.0.md` |
-| `ANDROID-RADIO-HEADSET-001` | `FR-RADIO-06`, `AC-11`, ADR-0010 | Radio PTT detects available Android input devices, prefers Bluetooth/wired/USB headset microphones over the built-in microphone, shows the selected audio route in Ukrainian UI, and releases Bluetooth/communication routing after capture | `RadioAudioRouteModelsTest`, `radio-headset-routing-evidence-0.4.2.md` |
+| `ANDROID-RADIO-HEADSET-001` | `FR-RADIO-06`, `AC-11`, ADR-0010 | Radio PTT detects available Android input devices, prefers Bluetooth/wired/USB headset microphones over the built-in microphone, shows only a compact headset icon in the header when a headset is connected, and releases Bluetooth/communication routing after capture | `RadioAudioRouteModelsTest`, `radio-headset-routing-evidence-0.4.2.md`, `signal-headset-header-evidence-0.4.4.md` |
 | `ANDROID-MESHAI-001` | `FR-MESHAI-01`, `AC-12` | Internal shortest-first/ranked next-hop routing policy shared by chat, alerts, radio voice and control frames; no LLM/cloud dependency and no radio UI block | `MeshAiModelsTest`, `radio-mesh-ai-evidence-0.3.0.md`, `internal-routing-evidence-0.3.5.md` |
 | `ANDROID-CALLSIGN-001` | `FR-CALLSIGN-03`, `AC-13` | Inline top-bar callsign editing, IME Done/focus-loss save, local persistence and encrypted trusted-peer profile update path | `radio-mesh-ai-evidence-0.3.0.md`, `callsign-edit-save-evidence-0.3.6.md` |
 | `ANDROID-READINESS-001` | `FR-READY-01`, `AC-14` | Ukrainian device-readiness screen with app-level permission preparation, Nearby/Play Services check, Bluetooth/Wi‑Fi/location/battery settings shortcuts, stealth blocker status and explicit no-manual-port guidance | `DeviceReadinessModelsTest`, `device-readiness-evidence-0.3.7.md` |
@@ -30,7 +30,8 @@ mesh-core; не завершённый security-reviewed MVP и не product-rea
 | `ANDROID-READINESS-NAV-001` | `FR-READY-01`, `AC-14`, `NFR-UX-01` | Device readiness moved from bottom navigation into `Вузли` behind `ГОТОВНІСТЬ ПРИСТРОЮ`; Wi‑Fi Direct BUSY reason now shown as operator-readable guidance | `device-readiness-navigation-evidence-0.3.9.md` |
 | `ANDROID-DISCONNECT-001` | `FR-DISCONNECT-01…03`, ADR-0008 | Devices UI destructive disconnect, local purge, pending encrypted `CONTACT_REVOKE` and encrypted `CONTACT_REVOKE_ACK` cleanup | `ContactDisconnectModelsTest`, `radio-playback-disconnect-evidence-0.3.2.md` |
 | `ANDROID-CHAT-DELETE-001` | `FR-MSG-02`, `AC-07A` | Ukrainian destructive delete-chat action in chat list/conversation, local conversation purge, contact/session retention and pending ACK cleanup | `ChatModelsTest`, `chat-deletion-evidence-0.3.3.md` |
-| `ANDROID-CHAT-MEDIA-001` | `FR-MSG-03…05`, `FR-SIGNAL-01` | Ukrainian chat emoji chips, gallery image/photo capture with captions, bounded image payload codec, 60-second retry loop with manual retry action, approximate route distance hint and live header signal scale | `ChatPayloadModelsTest`, `radio-chat-alert-hardening-evidence-0.4.0.md` |
+| `ANDROID-CHAT-MEDIA-001` | `FR-MSG-03…05` | Ukrainian chat emoji chips, gallery image/photo capture with captions, bounded image payload codec, 60-second retry loop with manual retry action and approximate route distance hint | `ChatPayloadModelsTest`, `radio-chat-alert-hardening-evidence-0.4.0.md` |
+| `ANDROID-SIGNAL-001` | `FR-SIGNAL-01` | Header signal scale is driven by a lightweight nearest-peer ping loop with 2-second cadence, one pending ping limit, timeout/freshness decay and latency-to-bars mapping | `MeshSignalModelsTest`, `signal-headset-header-evidence-0.4.4.md` |
 | `ANDROID-ALERT-HARDEN-001` | `FR-ALERT-04` | Quick-alert repeat sends create fresh sent-alert state; incoming alert playback maximizes the selected system audio stream before playing ringtone/notification/alarm | `AlertModelsTest`, `radio-chat-alert-hardening-evidence-0.4.0.md` |
 | `ANDROID-NOTIFY-001` | `FR-NOTIF-01`, `FR-RADIO-05` | Local Android notification channels for incoming chat/alerts, Android 13+ notification permission readiness check, private lock-screen public notification, and radio PTT start/end tones through system `ToneGenerator` | `notifications-radio-tones-evidence-0.4.1.md` |
 | `ANDROID-QUEUE-001` | `FR-RELAY-02`, `FR-ACK-01`, `FR-MESHAI-01`, ADR-0004 | Shared Android queue/retry policy for chat, alert, radio and control frames; corrected traffic priority to `CONTROL > ALERT > COMMAND > VOICE > TEXT`, centralized retry scheduling, relay hop-limit/dedup helper and live pending queue summary | `MeshQueueModelsTest`, `queue-architecture-evidence-0.4.3.md` |
@@ -55,7 +56,7 @@ plaintext, ключи, QR или полные идентификаторы (`NFR
 - Production constants, retry/backoff/retention и performance gates: `OD-04`
   требует hardware benchmark.
 - WebRTC production radio transport: `OD-14` требует отдельного dependency,
-  offline signaling/ICE и two-device proof; текущий 0.4.2 build остаётся
+  offline signaling/ICE и two-device proof; текущий 0.4.4 build остаётся
   packetized no-retention PTT.
 - AC-01…AC-08 как целостный MVP: необходим physical-device runbook и
   независимый security review.
@@ -134,6 +135,9 @@ artifact, подписанный стандартным debug key; он не я�
 
 Проверка архитектуры очередей 0.4.3:
 [`queue-architecture-evidence-0.4.3.md`](queue-architecture-evidence-0.4.3.md).
+
+Проверка signal ping и header-only headset indicator 0.4.4:
+[`signal-headset-header-evidence-0.4.4.md`](signal-headset-header-evidence-0.4.4.md).
 
 Фактический аудит product-ready gates:
 [`product-readiness-audit-0.1.2.md`](product-readiness-audit-0.1.2.md).

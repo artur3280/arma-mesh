@@ -14,7 +14,8 @@
 > 60-second bounded delivery retry and manual retry action, internal rule-based
 > Mesh AI routing policy, inline редактирование позывного, live signal scale in
 > the header, local Android notifications for messages/alerts, radio start/end
-> tones and экран готовности устройства для подготовки permissions/radio/settings к стенду,
+> tones, wired/Bluetooth/USB headset input routing for radio PTT and экран
+> готовности устройства для подготовки permissions/radio/settings к стенду,
 > experimental raw Wi‑Fi Direct socket pilot з dynamic `ServerSocket(0)`.
 > Signal/SQLCipher adapters, radio latency/quality gates и полевые,
 > security/release-проверки ещё не завершены; точная
@@ -126,7 +127,7 @@ Codex-агент использует эти project-local skills при раб�
 
 `Android + mesh-core working prototype / physical-device, WebRTC radio and security gates pending`.
 
-Последний стендовый APK: `build/apk/tactical-mesh-debug-0.4.1.apk`.
+Последний стендовый APK: `build/apk/tactical-mesh-debug-0.4.2.apk`.
 Результаты QR/Nearby проверки и product-readiness audit находятся в
 `docs/implementation/`.
 

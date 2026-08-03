@@ -36,6 +36,9 @@ ICE-кандидатам без STUN/TURN/cloud, audio lifecycle и провер
   incoming audio bytes.
 - UI radio history не показывает `Відтворити`; вместо этого отображается
   `Запис не зберігається`.
+- PTT может выбирать platform audio input route, включая Bluetooth,
+  проводовую или USB-гарнитуру, если Android сообщает устройство как доступный
+  input. Этот route selection не меняет no-retention contract.
 - WebRTC принимается как целевой production radio transport, но остаётся
   заблокированным `OD-14` до отдельного design/implementation gate.
 
@@ -57,6 +60,8 @@ devices, но нельзя заявлять production radio latency/SLA без 
   retention.
 - `FR-RADIO-03`: `RADIO_ACK` обновляет metadata/status, audio bytes не остаются
   в radio history.
+- `FR-RADIO-06`: PTT выбирает доступный headset/builtin audio input route
+  средствами Android platform APIs.
 - `OD-14`: full WebRTC radio закрывается отдельным dependency/signaling/device
   proof.
 
@@ -65,5 +70,6 @@ devices, но нельзя заявлять production radio latency/SLA без 
 - ADR-0007
 - `FR-RADIO-02`
 - `FR-RADIO-03`
+- `FR-RADIO-06`
 - `AC-11`
 - `OD-14`

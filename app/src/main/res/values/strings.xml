@@ -133,6 +133,15 @@
     <string name="radio_channel_label">Канал</string>
     <string name="radio_private_label">Приватний адресат</string>
     <string name="radio_private_select">Виберіть вузол</string>
+    <string name="radio_audio_route_title">Аудіомаршрут рації</string>
+    <string name="radio_audio_route_selected">Мікрофон: %1$s · %2$s</string>
+    <string name="radio_audio_route_headset_ready">Гарнітура доступна. PTT використовує її як пріоритетний мікрофон.</string>
+    <string name="radio_audio_route_builtin_only">Гарнітуру не знайдено. PTT використовує вбудований мікрофон.</string>
+    <string name="radio_audio_route_bluetooth">Bluetooth-гарнітура</string>
+    <string name="radio_audio_route_wired">Проводова гарнітура</string>
+    <string name="radio_audio_route_usb">USB-гарнітура</string>
+    <string name="radio_audio_route_builtin">Вбудований мікрофон</string>
+    <string name="radio_audio_route_external">Зовнішній мікрофон</string>
     <string name="radio_empty">Голосових пакетів ще немає.</string>
     <string name="radio_audio_not_stored">Запис не зберігається</string>
     <string name="radio_channel_global">GLOBAL</string>

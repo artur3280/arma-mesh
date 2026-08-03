@@ -126,6 +126,11 @@ Android-устройств в условиях отсутствия или на�
 - `FR-RADIO-05`: PTT даёт короткий системный radio-like tone при начале записи
   и отдельный tone при завершении/попытке отправки без создания или хранения
   дополнительных audio recordings.
+- `FR-RADIO-06`: при старте PTT приложение выбирает доступный входной
+  audio-route для рации: Bluetooth-гарнитура, проводовая гарнитура,
+  USB-гарнитура, затем встроенный микрофон. UI показывает выбранный маршрут.
+  Выбор маршрута не должен сохранять audio bytes и не должен добавлять
+  internet/cloud dependency.
 - `FR-MESHAI-01`: runtime содержит rule-based Mesh AI routing policy без LLM:
   для chat, alert, radio voice и control payloads выбирает direct shortest path,
   известный shortest next-hop по topology tree или один ranked fallback next-hop
@@ -231,10 +236,11 @@ proposals, `PASSIVE` останавливает discovery/advertising/relay до
 Given A и B являются trusted contacts, имеют активный локальный маршрут и оба
 выбрали listening channel `TEAM`, when A удерживает `PRESS TO TALK`, говорит
 короткую фразу и отпускает кнопку, then приложение запрашивает/использует
-`RECORD_AUDIO`, кодирует audio локально, отправляет encrypted `RADIO` payload
-только узлам на `TEAM`, B получает входящий voice packet, приложение
-воспроизводит его как transient audio event без сохранения записи в истории, а
-A получает `RADIO_ACK` и показывает B как `Delivered`. Given A выбирает
+`RECORD_AUDIO`, выбирает доступный headset/builtin microphone route, кодирует
+audio локально, отправляет encrypted `RADIO` payload только узлам на `TEAM`, B
+получает входящий voice packet, приложение воспроизводит его как transient
+audio event без сохранения записи в истории, а A получает `RADIO_ACK` и
+показывает B как `Delivered`. Given A выбирает
 `PRIVATE`, then UI требует конкретный trusted contact и отправляет voice packet
 только ему.
 

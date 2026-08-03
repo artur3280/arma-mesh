@@ -85,7 +85,7 @@ battery, process death и no-internet acceptance выполняются на ф�
 | `FR-NOTIF-01` | build/lint permission manifest check, emulator notification-permission smoke, physical-device lock-screen/privacy evidence pending |
 | `FR-ALERT-01…04` | AC-09; preset persistence + two-device alert/explicit acknowledgement E2E; max-volume behavior verified on device |
 | `FR-STEALTH-01…04` | AC-10; policy unit tests, emulator UI smoke, physical radio/battery evidence before product-ready |
-| `FR-RADIO-01…05` | AC-11; radio models unit tests including no-retention history, emulator UI/microphone-permission/channel-presence/tone smoke, two-device transient audio packet/ACK E2E and WebRTC transport pending |
+| `FR-RADIO-01…06` | AC-11; radio models and audio-route unit tests including no-retention history, emulator UI/microphone-permission/channel-presence/tone/headset-route smoke, physical wired/Bluetooth headset capture, two-device transient audio packet/ACK E2E and WebRTC transport pending |
 | `FR-MESHAI-01` | AC-12; deterministic scoring/priority unit tests, physical route-quality evidence pending |
 | `FR-CALLSIGN-03` | AC-13; inline UI smoke + encrypted profile update two-device evidence pending |
 | `FR-SIGNAL-01` | runtime state UI smoke + physical-device link/discovery transition evidence pending |

@@ -1545,6 +1545,8 @@ private fun RadioScreen(
 ) {
     val context = LocalContext.current
     val recorder = remember { RadioRecorder(context.applicationContext) }
+    val routeManager = remember { RadioAudioRouteManager(context.applicationContext) }
+    var routeSnapshot by remember { mutableStateOf(routeManager.snapshot()) }
     var channel by remember { mutableStateOf(state.radioChannel) }
     var channelExpanded by remember { mutableStateOf(false) }
     var privateContactId by remember { mutableStateOf<String?>(null) }
@@ -1568,8 +1570,13 @@ private fun RadioScreen(
         )
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(routeManager) {
+        val callback = routeManager.register {
+            routeSnapshot = routeManager.snapshot()
+        }
+        routeSnapshot = routeManager.snapshot()
         onDispose {
+            routeManager.unregister(callback)
             recorder.stop()
         }
     }
@@ -1591,7 +1598,7 @@ private fun RadioScreen(
                                 scaleY = pttScale
                             }
                             .background(if (recording) AlertRed else TacticalGreen, RoundedCornerShape(8.dp))
-                            .pointerInput(audioPermissionGranted, channel, privateContactId, canSend, channelRecipients.size) {
+                            .pointerInput(audioPermissionGranted, channel, privateContactId, canSend, channelRecipients.size, routeSnapshot.selected.id) {
                                 detectTapGestures(onPress = {
                                     if (!audioPermissionGranted) {
                                         onRequestAudioPermission()
@@ -1601,7 +1608,9 @@ private fun RadioScreen(
                                         operationMessage = context.getString(R.string.radio_no_recipients)
                                         return@detectTapGestures
                                     }
-                                    if (!recorder.start()) {
+                                    routeSnapshot = routeManager.snapshot()
+                                    val preferredDevice = routeManager.bestInputDevice()
+                                    if (!recorder.start(preferredDevice)) {
                                         operationMessage = context.getString(R.string.radio_record_failed)
                                         return@detectTapGestures
                                     }
@@ -1635,6 +1644,9 @@ private fun RadioScreen(
                     }
                 }
             }
+        }
+        item {
+            RadioAudioRouteCard(routeSnapshot)
         }
         item {
             ExposedDropdownMenuBox(expanded = channelExpanded, onExpandedChange = { channelExpanded = it }) {
@@ -1704,6 +1716,42 @@ private fun RadioScreen(
 }
 
 @Composable
+private fun RadioAudioRouteCard(snapshot: RadioAudioRouteSnapshot) {
+    val selectedLabel = radioAudioRouteLabel(snapshot.selected.kind)
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.radio_audio_route_title), color = TacticalGreen, fontWeight = FontWeight.Bold)
+            Text(
+                stringResource(
+                    R.string.radio_audio_route_selected,
+                    selectedLabel,
+                    snapshot.selected.productName,
+                ),
+                color = HighContrastText,
+            )
+            Text(
+                stringResource(
+                    if (snapshot.headsetAvailable) {
+                        R.string.radio_audio_route_headset_ready
+                    } else {
+                        R.string.radio_audio_route_builtin_only
+                    },
+                ),
+                color = androidx.compose.ui.graphics.Color.LightGray,
+                fontSize = 12.sp,
+            )
+            snapshot.routes.take(MAX_VISIBLE_AUDIO_ROUTES).forEach { route ->
+                Text(
+                    "• ${radioAudioRouteLabel(route.kind)} · ${route.productName}",
+                    color = androidx.compose.ui.graphics.Color.Gray,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun RadioMessageCard(message: RadioMessage) {
     val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(message.createdAtEpochMs))
     val status = when (message.state) {
@@ -1756,6 +1804,17 @@ private fun radioReceiptLabel(state: RadioReceiptState): String = stringResource
     RadioReceiptState.DELIVERED -> R.string.radio_receipt_delivered
     RadioReceiptState.NOT_DELIVERED -> R.string.radio_receipt_failed
 })
+
+@Composable
+private fun radioAudioRouteLabel(kind: RadioAudioRouteKind): String = stringResource(when (kind) {
+    RadioAudioRouteKind.BLUETOOTH_HEADSET -> R.string.radio_audio_route_bluetooth
+    RadioAudioRouteKind.WIRED_HEADSET -> R.string.radio_audio_route_wired
+    RadioAudioRouteKind.USB_HEADSET -> R.string.radio_audio_route_usb
+    RadioAudioRouteKind.BUILTIN_MIC -> R.string.radio_audio_route_builtin
+    RadioAudioRouteKind.OTHER -> R.string.radio_audio_route_external
+})
+
+private const val MAX_VISIBLE_AUDIO_ROUTES = 5
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)

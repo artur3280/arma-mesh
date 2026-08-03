@@ -137,28 +137,33 @@ packages/interfaces, затем modules там, где они дают testabili
 ## 5A. Поток push-to-talk radio packet
 
 1. UI запрашивает `RECORD_AUDIO`, если runtime permission ещё не выдан.
-2. `RadioRecorder` стартует platform MediaRecorder на press и останавливает
-   запись на release. Временный cache-файл удаляется сразу после чтения bytes.
-3. Domain валидирует channel, trusted recipients и bounded audio payload size.
-4. Для каждого recipient создаётся encrypted `RADIO` payload с `channel`,
+2. `RadioAudioRouteManager` читает platform `AudioDeviceInfo` inputs и выбирает
+   Bluetooth/проводовую/USB-гарнитуру перед встроенным микрофоном. На Android
+   12+ Bluetooth route назначается best-effort через communication device; на
+   старых версиях используется SCO fallback.
+3. `RadioRecorder` стартует platform MediaRecorder на press, назначает
+   preferred input device, если он доступен, и останавливает запись на release.
+   Временный cache-файл удаляется сразу после чтения bytes.
+4. Domain валидирует channel, trusted recipients и bounded audio payload size.
+5. Для каждого recipient создаётся encrypted `RADIO` payload с `channel`,
    `durationMs`, `audio` и `sentRadioId`.
-5. `MeshAiPolicy` назначает traffic class: `COMMAND_VOICE` для `COMMAND`,
+6. `MeshAiPolicy` назначает traffic class: `COMMAND_VOICE` для `COMMAND`,
    `VOICE` для остальных radio channels.
-6. Runtime выбирает recipients по radio-channel policy: `GLOBAL`/`COMMAND` —
+7. Runtime выбирает recipients по radio-channel policy: `GLOBAL`/`COMMAND` —
    все trusted, `TEAM`/`DRONE`/`MEDIC` — contacts с совпадающим последним
    известным listening channel, `PRIVATE` — один выбранный trusted contact.
-7. Runtime пытается отправить через лучший текущий trusted link; если direct
+8. Runtime пытается отправить через лучший текущий trusted link; если direct
    path недоступен, используется bounded flooding fallback ADR-0004.
-8. Получатель принимает channel packet только если он адресован локальному
+9. Получатель принимает channel packet только если он адресован локальному
    `DeviceID` и channel разрешён текущим listening state: совпадающий
    `TEAM`/`DRONE`/`MEDIC`, либо служебные `GLOBAL`/`COMMAND`/`PRIVATE`.
-9. Получатель сохраняет входящий radio message, воспроизводит его только по
+10. Получатель сохраняет входящий radio message, воспроизводит его только по
    transient runtime event, не записывает audio bytes в историю и отправляет
    encrypted `RADIO_ACK`.
-10. UI воспроизводит короткий start tone при начале PTT и end tone после
+11. UI воспроизводит короткий start tone при начале PTT и end tone после
     release/attempted send через system `ToneGenerator`; эти tones не
     записываются и не входят в payload.
-11. Отправитель обновляет per-recipient status; `Delivered` требует receipt.
+12. Отправитель обновляет per-recipient status; `Delivered` требует receipt.
 
 Radio packet не является streaming session. Целевой WebRTC PeerConnection
 transport требует отдельного signaling/ICE design поверх encrypted mesh control

@@ -82,8 +82,13 @@ interface MeshTransport {
 
 MVP adapter: Nearby Connections `P2P_CLUSTER`. Nearby сам выбирает доступные
 Bluetooth/Wi-Fi технологии; это не доказательство наличия независимых raw BLE,
-Wi-Fi LAN и Wi-Fi Direct адаптеров. Такие адаптеры остаются расширением после
-transport spike.
+Wi-Fi LAN и Wi-Fi Direct адаптеров.
+
+Стендовый Wi‑Fi Direct pilot (`ADR-0009`) существует рядом с Nearby:
+`WifiP2pManager` lifecycle, DNS-SD service discovery, dynamic `ServerSocket(0)`
+и socket hello/ack. Pilot не передаёт chat/radio payload и не участвует в
+`Delivered` state до интеграции с encrypted application envelopes, relay,
+routing и receipt semantics.
 
 ### Persistence
 

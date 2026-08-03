@@ -41,6 +41,10 @@ battery, process death и no-internet acceptance выполняются на ф�
 
 - first run, callsign, pairing, identity mismatch;
 - all message/network/permission states;
+- device readiness screen for permissions, Nearby dependency, system radio
+  toggles, location, battery optimization, stealth blockers and no-port note;
+- Wi‑Fi Direct pilot controls: start/stop, service peer list, local dynamic
+  port, group-owner/client status and socket hello/ack state;
 - local delete-chat confirmation, empty-chat disabled state and retained trusted
   contact after deletion;
 - alert preset validation, recipient selection, system-sound categories,
@@ -73,6 +77,8 @@ battery, process death и no-internet acceptance выполняются на ф�
 | `FR-PAIR-01` | AC-02; QR tamper/replay/SAS/partial-trust tests |
 | `FR-PAIR-02`, `FR-DISCONNECT-01…03` | Devices UI + rename/delete/block/disconnect state, encrypted revoke/ACK and persistence tests |
 | `FR-DISC-01` | SP-01; simultaneous advertise/discover physical-device evidence |
+| `FR-READY-01` | AC-14; readiness model unit test, emulator UI smoke, physical-device permission/settings evidence pending |
+| `FR-DIRECT-01` | AC-15; Wi‑Fi Direct service-record/frame unit tests, build/lint, two-device Wi‑Fi Direct socket evidence pending |
 | `FR-MSG-01` | AC-03; session test vectors + direct physical-device E2E |
 | `FR-MSG-02` | AC-07A; local deletion model/unit test + emulator UI confirmation smoke |
 | `FR-ALERT-01…03` | AC-09; preset persistence + two-device alert/explicit acknowledgement E2E |

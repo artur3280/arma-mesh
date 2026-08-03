@@ -12,8 +12,8 @@ android {
         applicationId = "mesh.tactical.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.3.6"
+        versionCode = 16
+        versionName = "0.3.9"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }

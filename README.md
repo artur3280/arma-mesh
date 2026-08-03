@@ -11,7 +11,9 @@
 > packetized push-to-talk radio with visible listening channels, retained audio
 > playback for incoming packets, outgoing radio audio purge after successful
 > delivery, mutual trusted-node disconnect, local delete-chat flow, internal
-> rule-based Mesh AI routing policy и inline редактирование позывного.
+> rule-based Mesh AI routing policy, inline редактирование позывного и экран
+> готовности устройства для подготовки permissions/radio/settings к стенду,
+> experimental raw Wi‑Fi Direct socket pilot з dynamic `ServerSocket(0)`.
 > Signal/SQLCipher adapters, radio latency/quality gates и полевые,
 > security/release-проверки ещё не завершены; точная
 > матрица покрытия находится в
@@ -122,7 +124,7 @@ Codex-агент использует эти project-local skills при раб�
 
 `Android + mesh-core working prototype / physical-device and security gates pending`.
 
-Последний стендовый APK: `build/apk/tactical-mesh-debug-0.3.6.apk`.
+Последний стендовый APK: `build/apk/tactical-mesh-debug-0.3.9.apk`.
 Результаты QR/Nearby проверки и product-readiness audit находятся в
 `docs/implementation/`.
 

@@ -1,16 +1,23 @@
 package mesh.tactical.android
 
 import android.Manifest
+import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color.BLACK
 import android.graphics.Color.WHITE
+import android.location.LocationManager
 import android.media.AudioAttributes
-import android.os.Build
-import android.os.Bundle
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -71,6 +78,8 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import androidx.core.content.ContextCompat
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import java.text.SimpleDateFormat
 import java.io.File
 import java.util.Base64
@@ -158,9 +167,12 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val runtime = remember { MeshRuntime(context.applicationContext, callsign) }
+    val wifiDirectTransport = remember { WifiDirectTransport(context.applicationContext) }
     val state by runtime.state.collectAsState()
+    val wifiDirectState by wifiDirectTransport.state.collectAsState()
     var tab by remember { mutableStateOf(Tab.NETWORK) }
     var selectedContactId by remember { mutableStateOf<String?>(null) }
+    var showDeviceReadiness by remember { mutableStateOf(false) }
     var showMyQr by remember { mutableStateOf(false) }
     var scanPayload by remember { mutableStateOf("") }
     var scanResultMessage by remember { mutableStateOf<String?>(null) }
@@ -184,6 +196,11 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
     val radioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         runtime.setPermissionsGranted(radioGranted())
     }
+    val readinessPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        audioPermissionGranted = result[Manifest.permission.RECORD_AUDIO]
+            ?: (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+        runtime.setPermissionsGranted(radioGranted())
+    }
     val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
         val raw = result.contents
         if (raw.isNullOrBlank()) return@rememberLauncherForActivityResult
@@ -198,6 +215,9 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
             setOrientationLocked(false)
         }) else scanResultMessage = context.getString(R.string.camera_permission_denied)
     }
+    val readinessCameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) scanResultMessage = context.getString(R.string.camera_permission_denied)
+    }
     val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         audioPermissionGranted = granted
         if (!granted) scanResultMessage = context.getString(R.string.radio_permission_denied)
@@ -207,6 +227,9 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
 
     DisposableEffect(runtime) {
         onDispose { runtime.stop() }
+    }
+    DisposableEffect(wifiDirectTransport) {
+        onDispose { wifiDirectTransport.close() }
     }
 
     val incomingAlert = state.incomingAlert
@@ -385,7 +408,36 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
                         } else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                     },
                     onDisconnect = runtime::disconnectContact,
+                    onOpenReadiness = { showDeviceReadiness = true },
                 )
+            }
+            if (tab == Tab.DEVICES && showDeviceReadiness) {
+                Surface(Modifier.fillMaxSize(), color = Night) {
+                    DeviceReadinessScreen(
+                        state = state,
+                        wifiDirectState = wifiDirectState,
+                        radioPermissions = radioPermissions,
+                        onBack = { showDeviceReadiness = false },
+                        onPreparePermissions = {
+                            readinessPermissionLauncher.launch(
+                                (radioPermissions + Manifest.permission.CAMERA + Manifest.permission.RECORD_AUDIO)
+                                    .distinct()
+                                    .toTypedArray()
+                            )
+                        },
+                        onRequestRadioPermissions = { radioPermissionLauncher.launch(radioPermissions) },
+                        onRequestCameraPermission = { readinessCameraPermissionLauncher.launch(Manifest.permission.CAMERA) },
+                        onRequestAudioPermission = { audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                        onOpenBluetoothSettings = { context.openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS) },
+                        onOpenWifiSettings = { context.openSystemSettings(Settings.ACTION_WIFI_SETTINGS) },
+                        onOpenLocationSettings = { context.openSystemSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
+                        onOpenBatterySettings = { context.openBatteryOptimizationSettings() },
+                        onOpenAppSettings = { context.openAppDetailsSettings() },
+                        onStartWifiDirect = wifiDirectTransport::start,
+                        onConnectWifiDirectPeer = wifiDirectTransport::connectFirstPeer,
+                        onStopWifiDirect = wifiDirectTransport::stop,
+                    )
+                }
             }
         }
 
@@ -458,6 +510,373 @@ private fun Modifier.clearFocusOnTap(focusManager: FocusManager): Modifier = poi
             focusManager.clearFocus(force = true)
         }
     }
+}
+
+@Composable
+private fun DeviceReadinessScreen(
+    state: MeshUiState,
+    wifiDirectState: WifiDirectUiState,
+    radioPermissions: Array<String>,
+    onBack: (() -> Unit)? = null,
+    onPreparePermissions: () -> Unit,
+    onRequestRadioPermissions: () -> Unit,
+    onRequestCameraPermission: () -> Unit,
+    onRequestAudioPermission: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit,
+    onOpenWifiSettings: () -> Unit,
+    onOpenLocationSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onStartWifiDirect: () -> Unit,
+    onConnectWifiDirectPeer: () -> Unit,
+    onStopWifiDirect: () -> Unit,
+) {
+    val context = LocalContext.current
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val items = remember(refreshTick, state.permissionsGranted, state.stealthMode, state.stealthWakeActive) {
+        buildReadinessItems(
+            context = context,
+            state = state,
+            radioPermissions = radioPermissions,
+            onRequestRadioPermissions = onRequestRadioPermissions,
+            onRequestCameraPermission = onRequestCameraPermission,
+            onRequestAudioPermission = onRequestAudioPermission,
+            onOpenBluetoothSettings = onOpenBluetoothSettings,
+            onOpenWifiSettings = onOpenWifiSettings,
+            onOpenLocationSettings = onOpenLocationSettings,
+            onOpenBatterySettings = onOpenBatterySettings,
+            onOpenAppSettings = onOpenAppSettings,
+        )
+    }
+    val checks = items.map { DeviceReadinessCheck(it.id, it.status) }
+    val actionCount = deviceReadinessActionCount(checks)
+    val summary = deviceReadinessSummary(checks)
+
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (onBack != null) {
+                    IconButton(onClick = onBack, modifier = Modifier.size(52.dp)) {
+                        Icon(Icons.Default.ArrowBack, stringResource(R.string.action_back))
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.readiness_title), fontSize = 22.sp, fontWeight = FontWeight.Black)
+                    Text(stringResource(R.string.readiness_subtitle), color = androidx.compose.ui.graphics.Color.LightGray)
+                }
+            }
+        }
+        item {
+            StatusCard(
+                stringResource(R.string.readiness_summary_title),
+                if (summary == DeviceReadinessStatus.READY) {
+                    stringResource(R.string.readiness_summary_ready)
+                } else {
+                    stringResource(R.string.readiness_summary_action_count, actionCount)
+                },
+                if (summary == DeviceReadinessStatus.READY) TacticalGreen else Amber,
+                Icons.Default.Warning,
+            )
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.readiness_prepare_title), fontWeight = FontWeight.Bold, color = TacticalGreen)
+                    Text(stringResource(R.string.readiness_prepare_detail), color = androidx.compose.ui.graphics.Color.LightGray)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = onPreparePermissions, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                            Text(stringResource(R.string.readiness_prepare_action))
+                        }
+                        OutlinedButton(onClick = { refreshTick++ }, modifier = Modifier.heightIn(min = 52.dp)) {
+                            Text(stringResource(R.string.readiness_refresh))
+                        }
+                    }
+                    Text(stringResource(R.string.readiness_android_limit), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
+                }
+            }
+        }
+        item {
+            WifiDirectCard(
+                state = wifiDirectState,
+                onStart = onStartWifiDirect,
+                onConnectPeer = onConnectWifiDirectPeer,
+                onStop = onStopWifiDirect,
+            )
+        }
+        items(items, key = { it.id.name }) { item ->
+            ReadinessRow(item)
+        }
+    }
+}
+
+@Composable
+private fun WifiDirectCard(
+    state: WifiDirectUiState,
+    onStart: () -> Unit,
+    onConnectPeer: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val color = when (state.status) {
+        WifiDirectStatus.CONNECTED, WifiDirectStatus.GROUP_READY, WifiDirectStatus.SOCKET_READY -> TacticalGreen
+        WifiDirectStatus.ERROR, WifiDirectStatus.UNSUPPORTED -> AlertRed
+        else -> Amber
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).background(color.copy(alpha = 0.16f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Share, null, tint = color)
+                }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(stringResource(R.string.wifi_direct_title), color = color, fontWeight = FontWeight.Bold)
+                    Text(wifiDirectStatusLabel(state.status), fontWeight = FontWeight.Bold)
+                    Text(state.lastEvent, color = androidx.compose.ui.graphics.Color.LightGray, fontSize = 13.sp)
+                }
+            }
+            Metric(stringResource(R.string.wifi_direct_enabled), if (state.enabled) stringResource(R.string.action_yes) else stringResource(R.string.action_no))
+            Metric(stringResource(R.string.wifi_direct_socket_port), state.localPort?.toString() ?: "—")
+            Metric(stringResource(R.string.wifi_direct_peers), "${state.peerCount} / services ${state.servicePeerCount}")
+            Metric(stringResource(R.string.wifi_direct_group), if (state.groupFormed) {
+                stringResource(if (state.isGroupOwner) R.string.wifi_direct_group_owner else R.string.wifi_direct_group_client)
+            } else "—")
+            state.peers.take(4).forEach { peer ->
+                Text(
+                    stringResource(R.string.wifi_direct_peer_row, peer.deviceName, peer.addressSuffix, peer.port?.toString() ?: "—"),
+                    color = androidx.compose.ui.graphics.Color.LightGray,
+                    fontSize = 12.sp,
+                )
+            }
+            state.error?.let { Text(it, color = AlertRed, fontSize = 12.sp) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onStart, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                    Text(stringResource(R.string.wifi_direct_start))
+                }
+                OutlinedButton(
+                    onClick = onConnectPeer,
+                    enabled = state.servicePeerCount > 0,
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                ) {
+                    Text(stringResource(R.string.wifi_direct_connect))
+                }
+                OutlinedButton(onClick = onStop, modifier = Modifier.heightIn(min = 52.dp)) {
+                    Text(stringResource(R.string.wifi_direct_stop))
+                }
+            }
+            Text(stringResource(R.string.wifi_direct_limit), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
+        }
+    }
+}
+
+private data class ReadinessUiItem(
+    val id: DeviceReadinessCheckId,
+    val title: String,
+    val detail: String,
+    val status: DeviceReadinessStatus,
+    val actionLabel: String? = null,
+    val action: (() -> Unit)? = null,
+)
+
+private fun buildReadinessItems(
+    context: Context,
+    state: MeshUiState,
+    radioPermissions: Array<String>,
+    onRequestRadioPermissions: () -> Unit,
+    onRequestCameraPermission: () -> Unit,
+    onRequestAudioPermission: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit,
+    onOpenWifiSettings: () -> Unit,
+    onOpenLocationSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+): List<ReadinessUiItem> {
+    val radioGranted = radioPermissions.all { context.hasPermission(it) }
+    val cameraGranted = context.hasPermission(Manifest.permission.CAMERA)
+    val microphoneGranted = context.hasPermission(Manifest.permission.RECORD_AUDIO)
+    val playServicesReady = GoogleApiAvailability.getInstance()
+        .isGooglePlayServicesAvailable(context.applicationContext) == ConnectionResult.SUCCESS
+    val stealthAllowsRadio = state.stealthMode != StealthMode.PASSIVE || state.stealthWakeActive
+    return listOf(
+        ReadinessUiItem(
+            DeviceReadinessCheckId.ANDROID_VERSION,
+            context.getString(R.string.readiness_android_title),
+            context.getString(R.string.readiness_android_detail, Build.VERSION.SDK_INT),
+            if (Build.VERSION.SDK_INT >= 29) DeviceReadinessStatus.READY else DeviceReadinessStatus.ACTION_REQUIRED,
+        ),
+        ReadinessUiItem(
+            DeviceReadinessCheckId.PLAY_SERVICES,
+            context.getString(R.string.readiness_play_services_title),
+            context.getString(if (playServicesReady) R.string.readiness_play_services_ready else R.string.readiness_play_services_required),
+            if (playServicesReady) DeviceReadinessStatus.READY else DeviceReadinessStatus.ACTION_REQUIRED,
+            if (playServicesReady) null else context.getString(R.string.action_open_settings),
+            if (playServicesReady) null else onOpenAppSettings,
+        ),
+        ReadinessUiItem(
+            DeviceReadinessCheckId.RADIO_PERMISSIONS,
+            context.getString(R.string.readiness_radio_permissions_title),
+            context.getString(if (radioGranted) R.string.readiness_radio_permissions_ready else R.string.readiness_radio_permissions_required),
+            if (radioGranted) DeviceReadinessStatus.READY else DeviceReadinessStatus.ACTION_REQUIRED,
+            if (radioGranted) null else context.getString(R.string.permissions_grant),
+            if (radioGranted) null else onRequestRadioPermissions,
+        ),
+        ReadinessUiItem(
+            DeviceReadinessCheckId.CAMERA_PERMISSION,
+            context.getString(R.string.readiness_camera_title),
+            context.getString(if (cameraGranted) R.string.readiness_camera_ready else R.string.readiness_camera_required),
+            if (cameraGranted) DeviceReadinessStatus.READY else DeviceReadinessStatus.ACTION_REQUIRED,
+            if (cameraGranted) null else context.getString(R.string.permissions_grant),
+            if (cameraGranted) null else onRequestCameraPermission,
+        ),
+        ReadinessUiItem(
+            DeviceReadinessCheckId.MICROPHONE_PERMISSION,
+            context.getString(R.string.readiness_microphone_title),
+            context.getString(if (microphoneGranted) R.string.readiness_microphone_ready else R.string.readiness_microphone_required),
+            if (microphoneGranted) DeviceReadinessStatus.READY else DeviceReadinessStatus.ACTION_REQUIRED,
+            if (microphoneGranted) null else context.getString(R.string.permissions_grant),
+            if (microphoneGranted) null else onRequestAudioPermission,
+        ),
+        ReadinessUiItem(
+            DeviceReadinessCheckId.BLUETOOTH_RADIO,
+            context.getString(R.string.readiness_bluetooth_title),
+            context.getString(if (context.isBluetoothEnabled()) R.string.readiness_bluetooth_ready else R.string.readiness_bluetooth_required),
+            if (context.isBluetoothEnabled()) DeviceReadinessStatus.READY else DeviceReadinessStatus.ACTION_REQUIRED,
+            if (context.isBluetoothEnabled()) null else context.getString(R.string.action_open_settings),
+            if (context.isBluetoothEnabled()) null else onOpenBluetoothSettings,
+        ),
+        ReadinessUiItem(
+            DeviceReadinessCheckId.WIFI_RADIO,
+            context.getString(R.string.readiness_wifi_title),
+            context.getString(if (context.isWifiEnabled()) R.string.readiness_wifi_ready else R.string.readiness_wifi_required),
+            if (context.isWifiEnabled()) DeviceReadinessStatus.READY else DeviceReadinessStatus.ACTION_REQUIRED,
+            if (context.isWifiEnabled()) null else context.getString(R.string.action_open_settings),
+            if (context.isWifiEnabled()) null else onOpenWifiSettings,
+        ),
+        ReadinessUiItem(
+            DeviceReadinessCheckId.LOCATION_SERVICES,
+            context.getString(R.string.readiness_location_title),
+            context.getString(if (context.isLocationEnabledForNearby()) R.string.readiness_location_ready else R.string.readiness_location_required),
+            if (context.isLocationEnabledForNearby()) DeviceReadinessStatus.READY else DeviceReadinessStatus.ACTION_REQUIRED,
+            if (context.isLocationEnabledForNearby()) null else context.getString(R.string.action_open_settings),
+            if (context.isLocationEnabledForNearby()) null else onOpenLocationSettings,
+        ),
+        ReadinessUiItem(
+            DeviceReadinessCheckId.BATTERY_OPTIMIZATION,
+            context.getString(R.string.readiness_battery_title),
+            context.getString(if (context.isIgnoringBatteryOptimizations()) R.string.readiness_battery_ready else R.string.readiness_battery_required),
+            if (context.isIgnoringBatteryOptimizations()) DeviceReadinessStatus.READY else DeviceReadinessStatus.ACTION_REQUIRED,
+            if (context.isIgnoringBatteryOptimizations()) null else context.getString(R.string.readiness_battery_action),
+            if (context.isIgnoringBatteryOptimizations()) null else onOpenBatterySettings,
+        ),
+        ReadinessUiItem(
+            DeviceReadinessCheckId.STEALTH_POLICY,
+            context.getString(R.string.readiness_stealth_title),
+            context.getString(if (stealthAllowsRadio) R.string.readiness_stealth_ready else R.string.readiness_stealth_required),
+            if (stealthAllowsRadio) DeviceReadinessStatus.READY else DeviceReadinessStatus.ACTION_REQUIRED,
+        ),
+        ReadinessUiItem(
+            DeviceReadinessCheckId.NEARBY_PORTS,
+            context.getString(R.string.readiness_ports_title),
+            context.getString(R.string.readiness_ports_detail),
+            DeviceReadinessStatus.INFO,
+        ),
+    )
+}
+
+private fun wifiDirectStatusLabel(status: WifiDirectStatus): String =
+    when (status) {
+        WifiDirectStatus.IDLE -> "Очікує старту"
+        WifiDirectStatus.STARTING -> "Запускається"
+        WifiDirectStatus.DISCOVERING -> "Пошук peers/services"
+        WifiDirectStatus.GROUP_READY -> "Група готова"
+        WifiDirectStatus.SOCKET_READY -> "Socket готовий"
+        WifiDirectStatus.CONNECTED -> "Direct socket з’єднано"
+        WifiDirectStatus.STOPPED -> "Зупинено"
+        WifiDirectStatus.UNSUPPORTED -> "Не підтримується"
+        WifiDirectStatus.ERROR -> "Потрібна дія"
+    }
+
+@Composable
+private fun ReadinessRow(item: ReadinessUiItem) {
+    val color = when (item.status) {
+        DeviceReadinessStatus.READY -> TacticalGreen
+        DeviceReadinessStatus.ACTION_REQUIRED -> Amber
+        DeviceReadinessStatus.INFO -> androidx.compose.ui.graphics.Color.LightGray
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).background(color.copy(alpha = 0.16f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (item.status == DeviceReadinessStatus.READY) Icons.Default.Lock else Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = color,
+                )
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(item.title, fontWeight = FontWeight.Bold)
+                Text(item.detail, color = androidx.compose.ui.graphics.Color.LightGray, fontSize = 13.sp)
+                Text(deviceReadinessStatusLabel(item.status), color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            if (item.action != null && item.actionLabel != null) {
+                TextButton(onClick = item.action, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(item.actionLabel)
+                }
+            }
+        }
+    }
+}
+
+private fun Context.hasPermission(permission: String): Boolean =
+    ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+private fun Context.isBluetoothEnabled(): Boolean = runCatching {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !hasPermission(Manifest.permission.BLUETOOTH_CONNECT)) {
+        return@runCatching false
+    }
+    getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+}.getOrDefault(false)
+
+@Suppress("DEPRECATION")
+private fun Context.isWifiEnabled(): Boolean = runCatching {
+    applicationContext.getSystemService(WifiManager::class.java)?.isWifiEnabled == true
+}.getOrDefault(false)
+
+private fun Context.isLocationEnabledForNearby(): Boolean = runCatching {
+    val manager = getSystemService(LocationManager::class.java) ?: return@runCatching false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        manager.isLocationEnabled
+    } else {
+        @Suppress("DEPRECATION")
+        manager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+            manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+    }
+}.getOrDefault(false)
+
+private fun Context.isIgnoringBatteryOptimizations(): Boolean = runCatching {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return@runCatching true
+    getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true
+}.getOrDefault(false)
+
+private fun Context.openSystemSettings(action: String) {
+    runCatching { startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+private fun Context.openAppDetailsSettings() {
+    runCatching {
+        startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+}
+
+private fun Context.openBatteryOptimizationSettings() {
+    val packageUri = Uri.parse("package:$packageName")
+    val requestIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val fallbackIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { startActivity(requestIntent) }
+        .recoverCatching { startActivity(fallbackIntent) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1292,6 +1711,7 @@ private fun DevicesScreen(
     onOpenMyQr: () -> Unit,
     onScanQr: () -> Unit,
     onDisconnect: (String) -> Boolean,
+    onOpenReadiness: () -> Unit,
 ) {
     val contacts = state.contacts
     val pairingAllowed = state.stealthMode == StealthMode.OFF || state.stealthMode == StealthMode.QUIET
@@ -1333,6 +1753,14 @@ private fun DevicesScreen(
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.nodes_scan))
             }
+        }
+        OutlinedButton(
+            onClick = onOpenReadiness,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        ) {
+            Icon(Icons.Default.Warning, null)
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.nodes_readiness_action))
         }
         if (!pairingAllowed) {
             Text(stringResource(R.string.stealth_pairing_blocked), color = Amber, fontSize = 12.sp)

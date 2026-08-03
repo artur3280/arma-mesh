@@ -24,6 +24,9 @@ mesh-core; не завершённый security-reviewed MVP и не product-rea
 | `ANDROID-RADIO-VOICE-001` | `FR-RADIO-01…04`, `AC-11` | Dedicated Ukrainian `Рація` tab, visible listening channel, channel-aware recipient selection, microphone permission, press-to-talk OPUS/OGG packet capture, encrypted `RADIO` send, `RADIO_ACK` receipts and outgoing audio purge after successful delivery | `RadioModelsTest`, `radio-mesh-ai-evidence-0.3.0.md`, `radio-channel-presence-evidence-0.3.1.md`, `radio-send-retention-evidence-0.3.4.md` |
 | `ANDROID-MESHAI-001` | `FR-MESHAI-01`, `AC-12` | Internal shortest-first/ranked next-hop routing policy shared by chat, alerts, radio voice and control frames; no LLM/cloud dependency and no radio UI block | `MeshAiModelsTest`, `radio-mesh-ai-evidence-0.3.0.md`, `internal-routing-evidence-0.3.5.md` |
 | `ANDROID-CALLSIGN-001` | `FR-CALLSIGN-03`, `AC-13` | Inline top-bar callsign editing, IME Done/focus-loss save, local persistence and encrypted trusted-peer profile update path | `radio-mesh-ai-evidence-0.3.0.md`, `callsign-edit-save-evidence-0.3.6.md` |
+| `ANDROID-READINESS-001` | `FR-READY-01`, `AC-14` | Ukrainian device-readiness screen with app-level permission preparation, Nearby/Play Services check, Bluetooth/Wi‑Fi/location/battery settings shortcuts, stealth blocker status and explicit no-manual-port guidance | `DeviceReadinessModelsTest`, `device-readiness-evidence-0.3.7.md` |
+| `ANDROID-WIFIDIRECT-001` | `FR-DIRECT-01`, `AC-15`, ADR-0009 | Experimental raw Wi‑Fi Direct socket pilot with `WifiP2pManager`, DNS-SD service discovery, dynamic `ServerSocket(0)`, service peer list, P2P group status and socket hello/ack without plaintext mesh payload | `WifiDirectModelsTest`, `wifi-direct-pilot-evidence-0.3.8.md` |
+| `ANDROID-READINESS-NAV-001` | `FR-READY-01`, `AC-14`, `NFR-UX-01` | Device readiness moved from bottom navigation into `Вузли` behind `ГОТОВНІСТЬ ПРИСТРОЮ`; Wi‑Fi Direct BUSY reason now shown as operator-readable guidance | `device-readiness-navigation-evidence-0.3.9.md` |
 | `ANDROID-DISCONNECT-001` | `FR-DISCONNECT-01…03`, ADR-0008 | Devices UI destructive disconnect, local purge, pending encrypted `CONTACT_REVOKE` and encrypted `CONTACT_REVOKE_ACK` cleanup | `ContactDisconnectModelsTest`, `radio-playback-disconnect-evidence-0.3.2.md` |
 | `ANDROID-CHAT-DELETE-001` | `FR-MSG-02`, `AC-07A` | Ukrainian destructive delete-chat action in chat list/conversation, local conversation purge, contact/session retention and pending ACK cleanup | `ChatModelsTest`, `chat-deletion-evidence-0.3.3.md` |
 | `ANDROID-PERM-001` | `FR-DISC-01`, UX section 5 | Runtime permissions для Bluetooth/Wi-Fi/location по API level и отдельный camera flow | build/lint; device acceptance pending |
@@ -102,6 +105,15 @@ artifact, подписанный стандартным debug key; он не я�
 
 Проверка сохранения inline callsign по IME Done и tap-outside focus loss 0.3.6:
 [`callsign-edit-save-evidence-0.3.6.md`](callsign-edit-save-evidence-0.3.6.md).
+
+Проверка экрана готовности устройства 0.3.7:
+[`device-readiness-evidence-0.3.7.md`](device-readiness-evidence-0.3.7.md).
+
+Проверка Wi‑Fi Direct socket pilot 0.3.8:
+[`wifi-direct-pilot-evidence-0.3.8.md`](wifi-direct-pilot-evidence-0.3.8.md).
+
+Проверка переноса готовности в экран узлов 0.3.9:
+[`device-readiness-navigation-evidence-0.3.9.md`](device-readiness-navigation-evidence-0.3.9.md).
 
 Фактический аудит product-ready gates:
 [`product-readiness-audit-0.1.2.md`](product-readiness-audit-0.1.2.md).

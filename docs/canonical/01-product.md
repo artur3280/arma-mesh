@@ -52,6 +52,19 @@ Android-устройств в условиях отсутствия или на�
   encrypted acknowledgement получателя.
 - `FR-DISC-01`: устройство одновременно advertising и discovery, если это
   поддерживается выбранной стратегией и выданы разрешения.
+- `FR-READY-01`: оператор может открыть экран готовности устройства, увидеть
+  статус Android/API, Google Play Services/Nearby, Bluetooth, Wi‑Fi,
+  геолокации, runtime permissions, камеры, микрофона, battery optimization,
+  стелс-профиля и настройки портов. Приложение запрашивает доступные ему
+  runtime permissions и открывает релевантные системные настройки, но не
+  выполняет скрытое изменение Bluetooth/Wi‑Fi/геолокации/режима літака или
+  политики батареи.
+- `FR-DIRECT-01`: стендовый Android build содержит отдельный Wi‑Fi Direct
+  socket pilot: оператор может запустить P2P service discovery, создать
+  локальный socket на динамическом системном порту, опубликовать эфемерный
+  service token без callsign/`DeviceID`, подключиться к найденному service peer
+  и получить socket hello/ack. Pilot не заменяет encrypted mesh envelope path и
+  не передаёт plaintext chat/radio payload.
 - `FR-MSG-01`: trusted contact может отправить и получить короткое текстовое
   сообщение с end-to-end шифрованием.
 - `FR-MSG-02`: оператор может удалить локальную историю чата с trusted contact
@@ -216,6 +229,27 @@ Given устройство уже имеет локальную identity и trus
 оператор нажимает callsign в верхней панели, редактирует значение и убирает
 фокус, then локальный callsign сохраняется без изменения `DeviceID`; connected
 trusted peer получает encrypted profile update и обновляет отображаемое имя.
+
+### AC-14. Device readiness preparation
+
+Given приложение установлено на Android-устройство стенда, when оператор
+открывает `Готовність`, then UI показывает отдельный статус для permissions,
+Bluetooth, Wi‑Fi, геолокации, Google Play Services/Nearby, камеры, микрофона,
+battery optimization, стелс-политики и портов. When оператор нажимает
+`ПІДГОТУВАТИ`, then приложение запрашивает только app-level runtime permissions.
+For system-level switches, UI открывает соответствующий Android Settings экран
+и сообщает, что silent конфигурация железа/системы невозможна без подтверждения
+оператора.
+
+### AC-15. Wi‑Fi Direct socket pilot
+
+Given два Android-устройства поддерживают Wi‑Fi Direct и выданы нужные Wi‑Fi
+runtime permissions, when оператор на обоих устройствах нажимает
+`СТАРТ DIRECT`, then каждое устройство запускает `WifiP2pManager`, публикует
+local DNS-SD service `_tacticalmesh._tcp`, открывает `ServerSocket(0)` и
+показывает выделенный системой локальный порт. When один оператор выбирает
+`ПІДКЛЮЧИТИ`, then создаётся Wi‑Fi Direct group и выполняется bounded socket
+hello/ack без callsign, `DeviceID`, ключей или plaintext chat/radio payload.
 
 ### AC-06. Loop control
 

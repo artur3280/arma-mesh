@@ -31,6 +31,11 @@ signed prekey bundle или product-ready gates.
 OEM/system privileges не управляет этим режимом. Статус `relay` означает
 application-layer пересылку ciphertext по Nearby links согласно ADR-0004.
 
+Wi‑Fi Direct socket pilot принят ADR-0009 как стендовый raw adapter proof. Это
+не закрывает OD-10 полностью: остаются full encrypted envelope integration,
+group-owner policy, backoff, foreground-service model, OEM matrix и сравнение с
+Nearby по battery/latency/delivery.
+
 ## Зафиксированные, не открытые решения
 
 - Продукт — tactical data mesh, не messenger.

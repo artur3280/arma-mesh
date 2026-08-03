@@ -85,6 +85,9 @@ Exit: AC-07, полный MVP regression и все Prototype gates из `08-qual
 измерения ценности, device coverage и permission/background cost. Они реализуют
 тот же `MeshTransport` contract.
 
+ADR-0009 разрешает только Wi‑Fi Direct socket pilot для стенда. Full encrypted
+mesh transport over Wi‑Fi Direct остаётся post-MVP до physical-device evidence.
+
 ### Routing layer
 
 - link quality/latency/loss/battery score;

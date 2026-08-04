@@ -48,11 +48,18 @@ data class RadarNode(
     val direct: Boolean,
     val hopCount: Int,
     val path: List<String>,
+    val viaCallsign: String? = null,
     val distanceRangeMeters: RadarDistanceRange,
     val confidencePercent: Int,
     val lastSeenEpochMs: Long,
 ) {
     val label: String get() = "${distanceRangeMeters.label} · $confidencePercent% · $callsign"
+    val routeLabel: String get() = when {
+        direct -> "direct"
+        viaCallsign != null -> "через $viaCallsign, $hopCount hops"
+        hopCount > 1 -> "$hopCount hops"
+        else -> "direct"
+    }
 }
 
 data class RadarSnapshot(
@@ -138,6 +145,7 @@ fun buildRadarSnapshot(
                 nowEpochMs = nowEpochMs,
             )?.let { path ->
                 val contact = visibleContacts.getValue(targetId)
+                val viaDeviceId = path.devices.drop(1).dropLast(1).firstOrNull()
                 RadarNode(
                     deviceId = targetId,
                     callsign = contact.callsign,
@@ -145,6 +153,7 @@ fun buildRadarSnapshot(
                     direct = directDeviceIds.contains(targetId),
                     hopCount = path.edges.size,
                     path = path.devices,
+                    viaCallsign = viaDeviceId?.let { visibleContacts[it]?.callsign ?: "relay" },
                     distanceRangeMeters = path.distanceRange,
                     confidencePercent = path.confidencePercent,
                     lastSeenEpochMs = max(contact.lastSeenEpochMs ?: 0L, path.lastSeenEpochMs),

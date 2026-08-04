@@ -91,6 +91,17 @@ Wi-Fi LAN и Wi-Fi Direct адаптеров.
 `Delivered` state до интеграции с encrypted application envelopes, relay,
 routing и receipt semantics.
 
+Auto transport policy — детерминированный UI/runtime helper над текущими
+adapter-сигналами. Он ранжирует `Nearby direct`, `Wi‑Fi Direct socket`,
+`local router/LAN`, `Bluetooth fallback` и `store-and-forward`, но не смешивает
+эти понятия: external router/LAN остаётся только локальным IP medium до
+отдельного encrypted envelope adapter, а Bluetooth fallback остаётся roadmap
+capability до отдельной реализации.
+
+Wi‑Fi channel recommendation использует только доступную Android
+`WifiInfo.frequency` и отображает оператору `2.4/5/6 GHz`. Приложение не
+управляет частотой, каналом router/hotspot или regulatory domain.
+
 ### Persistence
 
 - Room entities/DAO для contacts, sessions metadata, messages, envelopes,
@@ -199,6 +210,9 @@ gate.
    A1 может показать A3 как сумму свежих edge ranges A1→A2 + A2→A3.
 6. Direct edge TTL — 15 секунд, remote summary edge TTL — 30 секунд. Stale nodes
    исчезают или снижают confidence/opacity в UI.
+7. UI-слой отображает trusted direct как green, trusted via relay как orange,
+   unknown direct app peers как gray; dotted path строится только из локального
+   snapshot path и не логируется как полный peer graph.
 
 ## 5B. Локальные Android notifications
 

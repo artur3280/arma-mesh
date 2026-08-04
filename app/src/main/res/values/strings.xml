@@ -81,6 +81,13 @@
 
     <string name="network_transport_title">ТРАНСПОРТ</string>
     <string name="network_transport_detail">Очікує Nearby Adapter</string>
+    <string name="transport_policy_title">AUTO TRANSPORT POLICY</string>
+    <string name="transport_policy_order">Порядок кандидатів</string>
+    <string name="transport_policy_limit">Policy не перемикає частоту Wi‑Fi напряму і не підміняє encrypted mesh path. LAN/Bluetooth показані як явні кандидати/обмеження adapter-архітектури.</string>
+    <string name="wifi_channel_title">WI‑FI КАНАЛ</string>
+    <string name="wifi_channel_connected">Router/hotspot підключено</string>
+    <string name="wifi_channel_frequency">Частота</string>
+    <string name="wifi_channel_limit">Android-застосунок не може тихо змінити діапазон або канал роутера. Оператор перемикає 2.4/5/6 GHz у системних налаштуваннях або на router/hotspot.</string>
     <string name="network_relay_title">РЕЛЕЙНА ЧЕРГА</string>
     <string name="network_relay_detail">0 зашифрованих конвертів</string>
     <string name="network_relay_live_detail">Переслано кадрів: %1$d</string>

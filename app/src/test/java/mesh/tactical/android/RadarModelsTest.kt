@@ -54,6 +54,8 @@ class RadarModelsTest {
         val remote = snapshot.nodes.first { it.deviceId == "C" }
         assertEquals(listOf("A", "B", "C"), remote.path)
         assertEquals(2, remote.hopCount)
+        assertEquals("BRAVO", remote.viaCallsign)
+        assertEquals("через BRAVO, 2 hops", remote.routeLabel)
         assertEquals(RadarDistanceRange(40, 110), remote.distanceRangeMeters)
         assertFalse(remote.direct)
         assertTrue(remote.confidencePercent < 62)

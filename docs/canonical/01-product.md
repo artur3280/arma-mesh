@@ -65,6 +65,16 @@ Android-устройств в условиях отсутствия или на�
   service token без callsign/`DeviceID`, подключиться к найденному service peer
   и получить socket hello/ack. Pilot не заменяет encrypted mesh envelope path и
   не передаёт plaintext chat/radio payload.
+- `FR-TRANSPORT-01`: экран Network показывает internal auto transport policy:
+  выбранный текущий кандидат и порядок fallback-кандидатов `Nearby direct →
+  Wi‑Fi Direct socket → local router/LAN → Bluetooth fallback →
+  store-and-forward`. Policy не заявляет несуществующий adapter как
+  production-delivery path: LAN/Bluetooth могут отображаться как доступные
+  кандидаты/ограничения до отдельной encrypted envelope интеграции.
+- `FR-CHANNEL-01`: если Android отдаёт текущую Wi‑Fi frequency, UI показывает
+  приблизительный диапазон `2.4/5/6 GHz` и operator recommendation. Приложение
+  не меняет частоту/канал Wi‑Fi скрыто; оператор переключает диапазон в
+  системных настройках телефона, hotspot или router.
 - `FR-MSG-01`: trusted contact может отправить и получить короткое текстовое
   сообщение с end-to-end шифрованием.
 - `FR-MSG-02`: оператор может удалить локальную историю чата с trusted contact
@@ -144,8 +154,11 @@ Android-устройств в условиях отсутствия или на�
 - `FR-RADAR-01`: экран `Радар` на вкладке `Вузли` показывает fullscreen
   app-level radar estimate для доверенных или всех локально видимых узлов.
   Дистанция отображается только как `≈` range + confidence, строится по RTT
-  direct edge и fresh encrypted topology summaries через trusted peers. UI не
-  утверждает точные метры, bearing/azimuth или radio-location proof.
+  direct edge и fresh encrypted topology summaries через trusted peers. UI
+  различает green trusted direct, orange trusted via relay, gray unknown app
+  peers, показывает dotted route path и подпись relay path вида
+  `через BRAVO, 2 hops`. UI не утверждает точные метры, bearing/azimuth или
+  radio-location proof.
 - `FR-RELAY-01`: envelope может пройти минимум через два приложения-реле.
 - `FR-RELAY-02`: реле выполняет дедупликацию, decrement hop limit, store,
   retry, forward и удаление по receipt/expiry. Очередь использует общий

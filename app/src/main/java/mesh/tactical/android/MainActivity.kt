@@ -108,6 +108,7 @@ import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -305,6 +306,14 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
     }
 
     LaunchedEffect(runtime) { runtime.setPermissionsGranted(radioGranted()) }
+    var wifiChannelTick by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            wifiChannelTick = System.currentTimeMillis()
+            delay(5_000L)
+        }
+    }
+    val wifiChannelSnapshot = remember(wifiChannelTick) { context.currentWifiChannelSnapshot() }
 
     DisposableEffect(runtime) {
         onDispose { runtime.stop() }
@@ -464,7 +473,9 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (tab) {
                 Tab.NETWORK -> NetworkScreen(
-                    state,
+                    state = state,
+                    wifiDirectState = wifiDirectState,
+                    wifiChannelSnapshot = wifiChannelSnapshot,
                     onRequestPermissions = { radioPermissionLauncher.launch(radioPermissions) },
                     onRelayChange = runtime::setRelayEnabled,
                     onStealthModeChange = runtime::setStealthMode,
@@ -1136,6 +1147,17 @@ private fun Context.isWifiEnabled(): Boolean = runCatching {
     applicationContext.getSystemService(WifiManager::class.java)?.isWifiEnabled == true
 }.getOrDefault(false)
 
+@Suppress("DEPRECATION")
+private fun Context.currentWifiChannelSnapshot(): WifiChannelSnapshot = runCatching {
+    val wifiManager = applicationContext.getSystemService(WifiManager::class.java)
+    val connectionInfo = wifiManager?.connectionInfo
+    val frequencyMhz = connectionInfo?.frequency?.takeIf { it > 0 }
+    buildWifiChannelSnapshot(
+        connected = wifiManager?.isWifiEnabled == true && frequencyMhz != null,
+        frequencyMhz = frequencyMhz,
+    )
+}.getOrDefault(buildWifiChannelSnapshot(connected = false, frequencyMhz = null))
+
 private fun Context.isLocationEnabledForNearby(): Boolean = runCatching {
     val manager = getSystemService(LocationManager::class.java) ?: return@runCatching false
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -1179,6 +1201,8 @@ private fun Context.openBatteryOptimizationSettings() {
 @Composable
 private fun NetworkScreen(
     state: MeshUiState,
+    wifiDirectState: WifiDirectUiState,
+    wifiChannelSnapshot: WifiChannelSnapshot,
     onRequestPermissions: () -> Unit,
     onRelayChange: (Boolean) -> Unit,
     onStealthModeChange: (StealthMode) -> Unit,
@@ -1186,6 +1210,14 @@ private fun NetworkScreen(
 ) {
     val trustedContacts = state.contacts.count { it.trusted }
     val queued = state.conversations.values.flatten().count { it.state == DeliveryState.QUEUED || it.state == DeliveryState.IN_TRANSIT }
+    val transportPolicy = selectAutoTransportPolicy(
+        activeNearbyLinks = state.activeLinks,
+        wifiDirectStatus = wifiDirectState.status,
+        wifiDirectServicePeers = wifiDirectState.servicePeerCount,
+        wifiConnected = wifiChannelSnapshot.connected,
+        pendingQueueCount = queued,
+        channel = wifiChannelSnapshot,
+    )
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!state.permissionsGranted) item {
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
@@ -1210,6 +1242,12 @@ private fun NetworkScreen(
                 if (state.activeLinks > 0) TacticalGreen else Amber,
                 Icons.Default.Send
             )
+        }
+        item {
+            TransportPolicyCard(policy = transportPolicy)
+        }
+        item {
+            WifiChannelCard(snapshot = wifiChannelSnapshot)
         }
         item {
             StealthCard(
@@ -1260,6 +1298,62 @@ private fun NetworkScreen(
             }
         }
     }
+}
+
+@Composable
+private fun TransportPolicyCard(policy: AutoTransportSnapshot) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).background(TacticalGreen.copy(alpha = 0.16f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Share, null, tint = TacticalGreen)
+                }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(stringResource(R.string.transport_policy_title), color = TacticalGreen, fontWeight = FontWeight.Bold)
+                    Text(transportModeLabel(policy.selected), fontWeight = FontWeight.Black, fontSize = 18.sp)
+                    Text(policy.recommendation, color = androidx.compose.ui.graphics.Color.LightGray, fontSize = 13.sp)
+                }
+            }
+            Metric(stringResource(R.string.transport_policy_order), policy.orderedCandidates.joinToString(" → ") { transportModeLabel(it) })
+            Text(stringResource(R.string.transport_policy_limit), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun WifiChannelCard(snapshot: WifiChannelSnapshot) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).background(Amber.copy(alpha = 0.16f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Warning, null, tint = Amber)
+                }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(stringResource(R.string.wifi_channel_title), color = Amber, fontWeight = FontWeight.Bold)
+                    Text(wifiBandLabel(snapshot.band), fontWeight = FontWeight.Black, fontSize = 18.sp)
+                    Text(snapshot.recommendation, color = androidx.compose.ui.graphics.Color.LightGray, fontSize = 13.sp)
+                }
+            }
+            Metric(stringResource(R.string.wifi_channel_connected), if (snapshot.connected) stringResource(R.string.action_yes) else stringResource(R.string.action_no))
+            Metric(stringResource(R.string.wifi_channel_frequency), snapshot.frequencyMhz?.let { "$it MHz" } ?: "—")
+            Text(stringResource(R.string.wifi_channel_limit), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
+        }
+    }
+}
+
+private fun transportModeLabel(mode: MeshTransportMode): String = when (mode) {
+    MeshTransportMode.NEARBY_DIRECT -> "Nearby direct"
+    MeshTransportMode.WIFI_DIRECT_SOCKET -> "Wi‑Fi Direct socket"
+    MeshTransportMode.LOCAL_ROUTER_LAN -> "Local router/LAN"
+    MeshTransportMode.BLUETOOTH_FALLBACK -> "Bluetooth fallback"
+    MeshTransportMode.STORE_AND_FORWARD -> "Store-and-forward"
+}
+
+private fun wifiBandLabel(band: WifiBand): String = when (band) {
+    WifiBand.TWO_GHZ -> "2.4 GHz"
+    WifiBand.FIVE_GHZ -> "5 GHz"
+    WifiBand.SIX_GHZ -> "6 GHz"
+    WifiBand.UNKNOWN -> "Невідомо"
 }
 
 @Composable
@@ -2080,12 +2174,24 @@ private fun RadarScreen(
         val heightPx = constraints.maxHeight.toFloat()
         val center = Offset(widthPx / 2f, heightPx / 2f)
         val maxRadiusPx = min(widthPx, heightPx) * 0.43f
+        val radarPoints = snapshot.nodes.associate { node ->
+            node.deviceId to radarPointForNode(node, center, maxRadiusPx, snapshot.zoom.radiusMeters)
+        }
         Canvas(Modifier.fillMaxSize()) {
             drawRadarGrid(center, maxRadiusPx, pulse)
+            snapshot.nodes.forEach { node ->
+                drawRadarRoutePath(
+                    node = node,
+                    ownDeviceId = snapshot.ownDeviceId,
+                    center = center,
+                    nodePoints = radarPoints,
+                    pulse = pulse,
+                )
+            }
         }
         snapshot.nodes.forEach { node ->
-            val point = radarPointForNode(node, center, maxRadiusPx, snapshot.zoom.radiusMeters)
-            RadarPeerMarker(node = node, xPx = point.x, yPx = point.y, center = center, maxRadiusPx = maxRadiusPx)
+            val point = radarPoints.getValue(node.deviceId)
+            RadarPeerMarker(node = node, xPx = point.x, yPx = point.y, center = center, maxRadiusPx = maxRadiusPx, pulse = pulse)
         }
         Box(
             modifier = Modifier
@@ -2186,13 +2292,15 @@ private fun RadarScopeButton(labelRes: Int, selected: Boolean, onClick: () -> Un
 }
 
 @Composable
-private fun RadarPeerMarker(node: RadarNode, xPx: Float, yPx: Float, center: Offset, maxRadiusPx: Float) {
+private fun RadarPeerMarker(node: RadarNode, xPx: Float, yPx: Float, center: Offset, maxRadiusPx: Float, pulse: Float) {
     val density = LocalDensity.current
     val dx = xPx - center.x
     val dy = yPx - center.y
     val outsideFade = if (dx * dx + dy * dy >= maxRadiusPx * maxRadiusPx * 0.96f) 0.62f else 1f
     val confidenceFade = (node.confidencePercent / 72f).coerceIn(0.35f, 1f)
     val alpha = outsideFade * confidenceFade
+    val color = radarNodeColor(node)
+    val markerScale = if (node.direct) 1f else 1f + pulse * 0.12f
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -2213,13 +2321,31 @@ private fun RadarPeerMarker(node: RadarNode, xPx: Float, yPx: Float, center: Off
                 .background(Night.copy(alpha = 0.70f), RoundedCornerShape(8.dp))
                 .padding(horizontal = 6.dp, vertical = 3.dp),
         )
+        if (!node.direct || !node.trusted) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = node.routeLabel,
+                color = color.copy(alpha = alpha),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .background(Night.copy(alpha = 0.60f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
         Spacer(Modifier.height(4.dp))
         Box(
             Modifier
-                .size(if (node.direct) 16.dp else 12.dp)
-                .background(RadarPeerRed.copy(alpha = alpha), RoundedCornerShape(50)),
+                .size(if (node.direct) 16.dp else (12 * markerScale).dp)
+                .background(color.copy(alpha = alpha), RoundedCornerShape(50)),
         )
     }
+}
+
+private fun radarNodeColor(node: RadarNode): androidx.compose.ui.graphics.Color = when {
+    node.trusted && node.direct -> TacticalGreen
+    node.trusted -> Amber
+    else -> androidx.compose.ui.graphics.Color(0xFF9AA0A0)
 }
 
 private fun radarPointForNode(node: RadarNode, center: Offset, maxRadiusPx: Float, visibleRadiusMeters: Int): Offset {
@@ -2272,6 +2398,49 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRadarGrid(cente
         center = center,
         style = Stroke(width = 4f),
     )
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRadarRoutePath(
+    node: RadarNode,
+    ownDeviceId: String,
+    center: Offset,
+    nodePoints: Map<String, Offset>,
+    pulse: Float,
+) {
+    val routePoints = node.path.mapNotNull { deviceId ->
+        when (deviceId) {
+            ownDeviceId -> center
+            else -> nodePoints[deviceId]
+        }
+    }.ifEmpty {
+        listOfNotNull(center, nodePoints[node.deviceId])
+    }
+    if (routePoints.size < 2) return
+    val color = radarNodeColor(node)
+    val confidenceAlpha = (node.confidencePercent / 72f).coerceIn(0.25f, 1f)
+    val animatedAlpha = (0.22f + pulse * 0.18f) * confidenceAlpha
+    routePoints.zipWithNext().forEach { (start, end) ->
+        drawRadarDottedSegment(start, end, color.copy(alpha = animatedAlpha))
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRadarDottedSegment(
+    start: Offset,
+    end: Offset,
+    color: androidx.compose.ui.graphics.Color,
+) {
+    val dx = end.x - start.x
+    val dy = end.y - start.y
+    val steps = 18
+    for (index in 1 until steps) {
+        if (index % 2 == 0) continue
+        val t = index / steps.toFloat()
+        drawCircle(
+            color = color,
+            radius = 3.dp.toPx(),
+            center = Offset(start.x + dx * t, start.y + dy * t),
+        )
+    }
 }
 
 @Composable

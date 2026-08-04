@@ -1250,6 +1250,9 @@ private fun NetworkScreen(
             WifiChannelCard(snapshot = wifiChannelSnapshot)
         }
         item {
+            MeshIntelligenceCard(snapshot = state.meshIntelligenceSnapshot)
+        }
+        item {
             StealthCard(
                 state = state,
                 onModeChange = onStealthModeChange,
@@ -1286,6 +1289,7 @@ private fun NetworkScreen(
                     Metric(stringResource(R.string.metric_protocol_label), "v1")
                     Metric(stringResource(R.string.metric_last_event_label), state.lastTransportEvent)
                     Metric(stringResource(R.string.metric_queued_label), queued.toString())
+                    Metric(stringResource(R.string.metric_mesh_queue_label), state.meshAiQueueSummary)
                     Spacer(Modifier.height(8.dp))
                     Text(stringResource(R.string.network_endpoint_label, state.endpoint), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 11.sp)
                     Spacer(Modifier.height(12.dp))
@@ -1296,6 +1300,43 @@ private fun NetworkScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MeshIntelligenceCard(snapshot: MeshIntelligenceSnapshot) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).background(TacticalGreen.copy(alpha = 0.16f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Lock, null, tint = TacticalGreen)
+                }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(stringResource(R.string.mesh_intelligence_title), color = TacticalGreen, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.mesh_intelligence_subtitle), color = androidx.compose.ui.graphics.Color.LightGray, fontSize = 12.sp)
+                    Text(snapshot.summary, fontWeight = FontWeight.Bold)
+                }
+            }
+            snapshot.bestLink?.let { best ->
+                Metric(stringResource(R.string.mesh_intelligence_best_link), best.callsign)
+                Metric(stringResource(R.string.mesh_intelligence_delivery), "${best.predictedDeliveryPercent}%")
+                Metric(stringResource(R.string.mesh_intelligence_health), healthLabel(best.health))
+                Metric(stringResource(R.string.mesh_intelligence_risk), failureRiskLabel(best.failureRisk))
+            }
+            Metric(
+                stringResource(R.string.mesh_intelligence_next_queue),
+                snapshot.queue.nextTrafficClass?.name ?: "STANDBY",
+            )
+            Text(snapshot.queue.recommendation, color = androidx.compose.ui.graphics.Color.LightGray, fontSize = 13.sp)
+            snapshot.linkAssessments.take(3).forEach { link ->
+                Text(
+                    "${link.callsign}: score ${link.scorePercent}% · delivery ${link.predictedDeliveryPercent}% · risk ${failureRiskLabel(link.failureRisk)}",
+                    color = if (link.failureRisk == MeshFailureRisk.HIGH) Amber else androidx.compose.ui.graphics.Color.LightGray,
+                    fontSize = 12.sp,
+                )
+            }
+            Text(stringResource(R.string.mesh_intelligence_limit), color = androidx.compose.ui.graphics.Color.Gray, fontSize = 12.sp)
         }
     }
 }

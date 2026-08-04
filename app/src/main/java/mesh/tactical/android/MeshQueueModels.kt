@@ -18,9 +18,10 @@ data class MeshQueueSnapshot(
     val textPending: Int = 0,
     val alertPending: Int = 0,
     val voicePending: Int = 0,
+    val commandVoicePending: Int = 0,
     val controlPending: Int = 0,
 ) {
-    val totalPending: Int = textPending + alertPending + voicePending + controlPending
+    val totalPending: Int = textPending + alertPending + voicePending + commandVoicePending + controlPending
 }
 
 data class MeshQueueItem(
@@ -59,7 +60,7 @@ fun meshQueueSummary(snapshot: MeshQueueSnapshot): String {
     val pending = if (snapshot.totalPending == 0) {
         "порожня"
     } else {
-        "pending ${snapshot.totalPending} · control ${snapshot.controlPending} · alert ${snapshot.alertPending} · voice ${snapshot.voicePending} · text ${snapshot.textPending}"
+        "pending ${snapshot.totalPending} · control ${snapshot.controlPending} · alert ${snapshot.alertPending} · command ${snapshot.commandVoicePending} · voice ${snapshot.voicePending} · text ${snapshot.textPending}"
     }
     return "Черга: $pending · порядок CONTROL > ALERT > COMMAND > VOICE > TEXT"
 }

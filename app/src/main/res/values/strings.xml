@@ -103,6 +103,15 @@
     <string name="diagnostics_note">Діагностика не містить повідомлень, ключів, повних DeviceID або графу контактів.</string>
     <string name="metric_stealth_label">Режим стелс</string>
     <string name="metric_stealth_window_label">Вікно зв’язку</string>
+    <string name="metric_mesh_queue_label">Mesh queue</string>
+    <string name="mesh_intelligence_title">MESH INTELLIGENCE CORE</string>
+    <string name="mesh_intelligence_subtitle">Offline scoring без LLM, cloud або internet</string>
+    <string name="mesh_intelligence_best_link">Найкращий link</string>
+    <string name="mesh_intelligence_delivery">Прогноз доставки</string>
+    <string name="mesh_intelligence_health">Стан link</string>
+    <string name="mesh_intelligence_risk">Ризик відмови</string>
+    <string name="mesh_intelligence_next_queue">Наступний клас черги</string>
+    <string name="mesh_intelligence_limit">Це локальна оцінка для routing/queue/health. Вона не є LLM, не читає plaintext payload і не доводить фізичну дальність без device evidence.</string>
 
     <string name="stealth_title">СТЕЛС</string>
     <string name="stealth_mode_label">Режим</string>

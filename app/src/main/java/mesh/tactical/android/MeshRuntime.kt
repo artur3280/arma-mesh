@@ -139,6 +139,7 @@ data class MeshUiState(
     val relayedFrames: Int = 0,
     val meshAiSummary: String = "Mesh AI: очікує локальних лінків",
     val meshAiQueueSummary: String = "Черга: порожня · порядок CONTROL > ALERT > COMMAND > VOICE > TEXT",
+    val meshIntelligenceSnapshot: MeshIntelligenceSnapshot = MeshIntelligenceSnapshot(),
     val stealthMode: StealthMode = StealthMode.OFF,
     val stealthWakeActive: Boolean = false,
     val stealthStatus: String = "Стелс вимкнено",
@@ -1578,6 +1579,14 @@ class MeshRuntime(context: Context, callsign: String) {
     }
 
     private fun publishState() {
+        val nowEpochMs = System.currentTimeMillis()
+        val queue = queueSnapshot()
+        val intelligence = buildMeshIntelligenceSnapshot(
+            links = linkSnapshots(null),
+            queue = queue,
+            nowEpochMs = nowEpochMs,
+            trafficClass = queue.nextTrafficClassForIntelligence(),
+        )
         _state.update { current -> current.copy(
             callsign = currentCallsign,
             radioChannel = currentRadioChannel,
@@ -1590,8 +1599,9 @@ class MeshRuntime(context: Context, callsign: String) {
             discoveredPeers = discovered.size,
             knownDiscoveredPeers = discovered.keys.count { token -> contacts.values.any { it.trusted && it.address == token } },
             endpoint = "Nearby • ${connectedEndpoints.size} link(s)",
-            meshAiSummary = meshAiSummary(),
-            meshAiQueueSummary = meshQueueSummary(queueSnapshot()),
+            meshAiSummary = intelligence.summary,
+            meshAiQueueSummary = meshQueueSummary(queue),
+            meshIntelligenceSnapshot = intelligence,
             radarSnapshot = buildRadarSnapshot(
                 ownDeviceId = deviceId,
                 ownCallsign = currentCallsign,
@@ -1600,28 +1610,28 @@ class MeshRuntime(context: Context, callsign: String) {
                 edges = radarEdges.values,
                 scope = radarScope,
                 zoom = radarZoom,
-                nowEpochMs = System.currentTimeMillis(),
+                nowEpochMs = nowEpochMs,
             ),
         ) }
         publishStealth(activePolicy())
     }
 
     private fun queueSnapshot(): MeshQueueSnapshot =
-        MeshQueueSnapshot(
-            textPending = pendingAcks.size,
-            alertPending = pendingAlertAcks.size,
-            voicePending = pendingRadioAcks.size,
-            controlPending = pendingDisconnects.size,
-        )
+        pendingRadioAcks.values
+            .mapNotNull { radioMessages[it.first]?.channel }
+            .let { pendingChannels ->
+                val commandVoicePending = pendingChannels.count { it == RadioChannel.COMMAND }
+                MeshQueueSnapshot(
+                    textPending = pendingAcks.size,
+                    alertPending = pendingAlertAcks.size,
+                    voicePending = (pendingRadioAcks.size - commandVoicePending).coerceAtLeast(0),
+                    commandVoicePending = commandVoicePending,
+                    controlPending = pendingDisconnects.size,
+                )
+            }
 
-    private fun meshAiSummary(): String {
-        val best = rankMeshLinks(linkSnapshots(null), System.currentTimeMillis(), MeshTrafficClass.TEXT).firstOrNull()
-        return if (best == null) {
-            "Mesh AI: немає активних лінків, використовується store-and-forward"
-        } else {
-            "Mesh AI: найкращий лінк ${best.scorePercent}% (${best.reason})"
-        }
-    }
+    private fun MeshQueueSnapshot.nextTrafficClassForIntelligence(): MeshTrafficClass =
+        meshQueueIntelligence(this).nextTrafficClass ?: MeshTrafficClass.TEXT
 
     private fun publishStealth(policy: StealthPolicy) {
         _state.update { current -> current.copy(

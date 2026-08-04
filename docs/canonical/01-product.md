@@ -147,6 +147,13 @@ Android-устройств в условиях отсутствия или на�
   известный shortest next-hop по topology tree или один ranked fallback next-hop
   по trusted/connected/freshness/delivery-history/priority metrics. Это
   внутренний network optimizer, не отдельный блок radio UI.
+- `FR-MESHINTEL-01`: runtime содержит offline Mesh Intelligence Core без LLM,
+  model download, cloud или internet dependency. Core рассчитывает link health,
+  failure risk, predicted delivery percent, relay recommendation, queue
+  congestion и next traffic class по локальным численным signals:
+  connected/freshness/delivery history/battery placeholder/traffic priority.
+  UI может показывать короткую operator recommendation без plaintext payload,
+  full DeviceID или полного peer graph.
 - `FR-SIGNAL-01`: верхняя панель возле позывного показывает горизонтальную
   шкалу качества текущего local mesh signal по короткому lightweight ping к
   ближайшему активному соседнему устройству. Ping cadence — не чаще одного
@@ -279,6 +286,12 @@ Given несколько соседних links и известная локал
 один deterministic ranked fallback next-hop без LLM/облака и без широкого
 прохода по всем connected endpoints. Если topology exchange не даёт маршрута,
 статус остаётся retry/store-and-forward, а не ложный `Delivered`.
+
+Given локальные link/queue signals доступны, when Network state публикуется,
+then Mesh Intelligence Core без LLM рассчитывает link health, failure risk,
+predicted delivery и next queue class. Critical link не должен показывать
+высокий delivery prediction, а queue recommendation должна сохранять порядок
+`CONTROL > ALERT > COMMAND_VOICE > VOICE > TEXT`.
 
 ### AC-13. Editable callsign profile update
 

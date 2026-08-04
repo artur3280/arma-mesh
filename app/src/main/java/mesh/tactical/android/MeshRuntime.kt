@@ -134,6 +134,7 @@ data class MeshUiState(
     val signalLevel: Int = 0,
     val signalLatencyMs: Long? = null,
     val signalLastPongAtEpochMs: Long? = null,
+    val radarSnapshot: RadarSnapshot = RadarSnapshot(deviceId, callsign),
     val relayEnabled: Boolean = true,
     val relayedFrames: Int = 0,
     val meshAiSummary: String = "Mesh AI: очікує локальних лінків",
@@ -189,6 +190,10 @@ class MeshRuntime(context: Context, callsign: String) {
     private val pendingAlertAcks = ConcurrentHashMap<String, Pair<String, String>>()
     private val pendingRadioAcks = ConcurrentHashMap<String, Pair<String, String>>()
     private val pendingSignalPings = ConcurrentHashMap<String, Long>()
+    private val pendingRadarPings = ConcurrentHashMap<String, Pair<String, Long>>()
+    private val radarPingLastByDevice = ConcurrentHashMap<String, Long>()
+    private val radarEdges = ConcurrentHashMap<String, RadarEdgeMeasurement>()
+    private val seenRadarSummaries = ConcurrentHashMap.newKeySet<String>()
     private val alertPresets = ConcurrentHashMap<String, AlertPreset>()
     private val sentAlerts = ConcurrentHashMap<String, SentAlert>()
     private val pendingConnectionEndpoints = ConcurrentHashMap.newKeySet<String>()
@@ -199,6 +204,10 @@ class MeshRuntime(context: Context, callsign: String) {
     private val deliverySuccess = ConcurrentHashMap<String, Int>()
     private val deliveryFailure = ConcurrentHashMap<String, Int>()
     @Volatile private var lastSignalPingSentAtEpochMs: Long? = null
+    @Volatile private var radarActive = false
+    @Volatile private var radarScope = RadarScope.TRUSTED
+    @Volatile private var radarZoom = RadarZoom.X1
+    @Volatile private var lastRadarSummarySentAtEpochMs = 0L
     @Volatile private var currentCallsign = callsign
     @Volatile private var currentRadioChannel = runCatching {
         RadioChannel.valueOf(prefs.getString(PREFS_RADIO_CHANNEL, RadioChannel.GLOBAL.name) ?: RadioChannel.GLOBAL.name)
@@ -222,6 +231,7 @@ class MeshRuntime(context: Context, callsign: String) {
         notifier.ensureChannels()
         restore()
         startSignalPingLoop()
+        startRadarLoop()
         publishState()
     }
 
@@ -229,6 +239,25 @@ class MeshRuntime(context: Context, callsign: String) {
         permissionsGranted = granted
         _state.update { it.copy(permissionsGranted = granted) }
         applyRadioPolicy()
+    }
+
+    fun setRadarActive(active: Boolean) {
+        radarActive = active
+        if (!active) {
+            pendingRadarPings.clear()
+        }
+        publishRadarSnapshot()
+        if (active) sendRadarSummaryIfNeeded(force = true)
+    }
+
+    fun setRadarScope(scope: RadarScope) {
+        radarScope = scope
+        publishRadarSnapshot()
+    }
+
+    fun setRadarZoom(zoom: RadarZoom) {
+        radarZoom = zoom
+        publishRadarSnapshot()
     }
 
     private fun activePolicy(): StealthPolicy =
@@ -287,6 +316,7 @@ class MeshRuntime(context: Context, callsign: String) {
         connectedEndpoints.toList().forEach(client::disconnectFromEndpoint)
         connectedEndpoints.clear()
         pendingSignalPings.clear()
+        pendingRadarPings.clear()
         lastSignalPingSentAtEpochMs = null
         _state.update {
             it.copy(
@@ -351,9 +381,13 @@ class MeshRuntime(context: Context, callsign: String) {
             pendingConnectionEndpoints.remove(endpointId)
             _state.update { it.copy(lastTransportEvent = "disconnected") }
             connectedEndpoints.remove(endpointId)
-            endpointToDevice.remove(endpointId)?.let(deviceToEndpoint::remove)
+            endpointToDevice.remove(endpointId)?.let { deviceId ->
+                deviceToEndpoint.remove(deviceId)
+                pendingRadarPings.entries.removeIf { it.value.first == deviceId }
+            }
             if (connectedEndpoints.isEmpty()) {
                 pendingSignalPings.clear()
+                pendingRadarPings.clear()
                 lastSignalPingSentAtEpochMs = null
                 _state.update { it.copy(signalLevel = 0, signalLatencyMs = null, signalLastPongAtEpochMs = null) }
             }
@@ -437,6 +471,9 @@ class MeshRuntime(context: Context, callsign: String) {
             "CONTACT_REVOKE_ACK" -> receiveContactRevokeAck(endpointId, json)
             "PING" -> receiveSignalPing(endpointId, json)
             "PONG" -> receiveSignalPong(json)
+            "RADAR_PING" -> receiveRadarPing(endpointId, json)
+            "RADAR_PONG" -> receiveRadarPong(json)
+            "RADAR_SUMMARY" -> receiveRadarSummary(json)
         }
     }
 
@@ -495,6 +532,219 @@ class MeshRuntime(context: Context, callsign: String) {
                 lastTransportEvent = "signal-pong:${latency}ms",
             )
         }
+    }
+
+    private fun startRadarLoop() {
+        scope.launch {
+            while (true) {
+                delay(RADAR_POLL_INTERVAL_MS)
+                sendRadarPingIfNeeded()
+                sendRadarSummaryIfNeeded()
+                if (radarActive) publishRadarSnapshot()
+            }
+        }
+    }
+
+    private fun sendRadarPingIfNeeded() {
+        val now = System.currentTimeMillis()
+        pendingRadarPings.entries.removeIf { now - it.value.second > RADAR_PING_TIMEOUT_MS }
+        if (!radarActive) return
+        val candidates = connectedEndpoints
+            .mapNotNull { endpointId ->
+                val remoteDeviceId = endpointToDevice[endpointId] ?: return@mapNotNull null
+                val contact = contacts[remoteDeviceId]
+                RadarPeerCandidate(
+                    endpointId = endpointId,
+                    deviceId = remoteDeviceId,
+                    callsign = contact?.callsign ?: "Невідомий",
+                    trusted = contact?.trusted == true,
+                )
+            }
+        val decision = chooseRadarPeerToPing(candidates, pendingRadarPings.size, radarPingLastByDevice, now)
+        val endpointId = decision.endpointId ?: return
+        val remoteDeviceId = endpointToDevice[endpointId] ?: return
+        val pingId = UUID.randomUUID().toString()
+        pendingRadarPings[pingId] = remoteDeviceId to now
+        radarPingLastByDevice[remoteDeviceId] = now
+        sendJson(endpointId, JSONObject().apply {
+            put("type", "RADAR_PING")
+            put("pingId", pingId)
+        }, reportFailure = false)
+    }
+
+    private fun receiveRadarPing(endpointId: String, json: JSONObject) {
+        val pingId = json.optString("pingId")
+        if (pingId.isBlank()) return
+        sendJson(endpointId, JSONObject().apply {
+            put("type", "RADAR_PONG")
+            put("pingId", pingId)
+        }, reportFailure = false)
+    }
+
+    private fun receiveRadarPong(json: JSONObject) {
+        val pingId = json.optString("pingId")
+        val pending = pendingRadarPings.remove(pingId) ?: return
+        val remoteDeviceId = pending.first
+        val sentAt = pending.second
+        val now = System.currentTimeMillis()
+        val rtt = (now - sentAt).coerceAtLeast(1L)
+        val estimate = estimateRadarDistanceFromRtt(rtt, now, now)
+        upsertRadarEdge(
+            RadarEdgeMeasurement(
+                fromDeviceId = deviceId,
+                toDeviceId = remoteDeviceId,
+                rttMs = rtt,
+                estimatedRangeMeters = estimate.first,
+                confidencePercent = estimate.second,
+                source = RadarMeasurementSource.DIRECT,
+                updatedAtEpochMs = now,
+            ),
+        )
+        _state.update { it.copy(lastTransportEvent = "radar-pong:${rtt}ms") }
+        publishRadarSnapshot()
+    }
+
+    private fun sendRadarSummaryIfNeeded(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val interval = if (radarActive) RADAR_OPEN_SUMMARY_INTERVAL_MS else RADAR_BACKGROUND_SUMMARY_INTERVAL_MS
+        if (!force && now - lastRadarSummarySentAtEpochMs < interval) return
+        val edges = radarEdges.values
+            .filter { isRadarEdgeFresh(it, now) && it.isShareableRadarEdge() }
+            .sortedWith(compareByDescending<RadarEdgeMeasurement> { it.updatedAtEpochMs }.thenByDescending { it.confidencePercent })
+            .take(RADAR_MAX_SUMMARY_EDGES)
+        if (edges.isEmpty()) return
+        val payload = JSONObject().apply {
+            put("sequence", UUID.randomUUID().toString())
+            put("ttl", 2)
+            put("edges", JSONArray().apply {
+                edges.forEach { edge ->
+                    put(JSONObject().apply {
+                        put("from", edge.fromDeviceId)
+                        put("to", edge.toDeviceId)
+                        put("rtt", edge.rttMs)
+                        put("min", edge.estimatedRangeMeters.minMeters)
+                        put("max", edge.estimatedRangeMeters.maxMeters)
+                        put("confidence", edge.confidencePercent)
+                        put("updatedAt", edge.updatedAtEpochMs)
+                    })
+                }
+            })
+        }.toString()
+        connectedEndpoints.forEach { endpointId ->
+            endpointToDevice[endpointId]?.let { contactId ->
+                if (contacts[contactId]?.trusted == true) {
+                    val encrypted = encryptBody(contactId, payload) ?: return@let
+                    sendJson(endpointId, JSONObject().apply {
+                        put("type", "RADAR_SUMMARY")
+                        put("messageId", UUID.randomUUID().toString())
+                        put("from", deviceId)
+                        put("to", contactId)
+                        put("nonce", encrypted.first)
+                        put("ciphertext", encrypted.second)
+                        put("hops", 1)
+                    }, reportFailure = false)
+                }
+            }
+        }
+        lastRadarSummarySentAtEpochMs = now
+    }
+
+    private fun receiveRadarSummary(json: JSONObject) {
+        val summaryId = json.optString("messageId")
+        val from = json.optString("from")
+        if (summaryId.isBlank() || !seenRadarSummaries.add(summaryId)) return
+        if (contacts[from]?.trusted != true) return
+        val body = decryptBody(from, json.optString("nonce"), json.optString("ciphertext")) ?: return
+        val payload = runCatching { JSONObject(body) }.getOrNull() ?: return
+        if (payload.optInt("ttl", 0) <= 0) return
+        val now = System.currentTimeMillis()
+        val edges = payload.optJSONArray("edges") ?: return
+        for (index in 0 until minOf(edges.length(), RADAR_MAX_SUMMARY_EDGES)) {
+            val edge = edges.optJSONObject(index) ?: continue
+            val fromDeviceId = edge.optString("from")
+            val toDeviceId = edge.optString("to")
+            if (!isTrustedRadarDevice(fromDeviceId) || !isTrustedRadarDevice(toDeviceId)) continue
+            val updatedAt = edge.optLong("updatedAt", 0L)
+            if (updatedAt <= 0L || now - updatedAt > RADAR_REMOTE_EDGE_TTL_MS) continue
+            upsertRadarEdge(
+                RadarEdgeMeasurement(
+                    fromDeviceId = fromDeviceId,
+                    toDeviceId = toDeviceId,
+                    rttMs = edge.optLong("rtt", 0L).coerceAtLeast(1L),
+                    estimatedRangeMeters = RadarDistanceRange(
+                        edge.optInt("min", 160).coerceAtLeast(0),
+                        edge.optInt("max", 300).coerceAtLeast(1),
+                    ),
+                    confidencePercent = edge.optInt("confidence", 10).coerceIn(5, 72),
+                    source = RadarMeasurementSource.REMOTE,
+                    updatedAtEpochMs = updatedAt,
+                ),
+            )
+        }
+        publishRadarSnapshot()
+    }
+
+    private fun upsertRadarEdge(edge: RadarEdgeMeasurement) {
+        val key = radarEdgeKey(edge.fromDeviceId, edge.toDeviceId)
+        radarEdges.compute(key) { _, old ->
+            when {
+                old == null -> edge
+                old.source == RadarMeasurementSource.DIRECT &&
+                    edge.source == RadarMeasurementSource.REMOTE &&
+                    isRadarEdgeFresh(old, System.currentTimeMillis()) -> old
+                edge.source == RadarMeasurementSource.DIRECT &&
+                    old.source == RadarMeasurementSource.REMOTE -> edge
+                edge.updatedAtEpochMs >= old.updatedAtEpochMs || edge.confidencePercent > old.confidencePercent -> edge
+                else -> old
+            }
+        }
+    }
+
+    private fun RadarEdgeMeasurement.isShareableRadarEdge(): Boolean =
+        isTrustedRadarDevice(fromDeviceId) && isTrustedRadarDevice(toDeviceId)
+
+    private fun isTrustedRadarDevice(candidateDeviceId: String): Boolean =
+        candidateDeviceId == deviceId || contacts[candidateDeviceId]?.trusted == true
+
+    private fun radarEdgeKey(a: String, b: String): String =
+        listOf(a, b).sorted().joinToString("→")
+
+    private fun publishRadarSnapshot() {
+        val now = System.currentTimeMillis()
+        radarEdges.entries.removeIf { !isRadarEdgeFresh(it.value, now) }
+        _state.update { current ->
+            current.copy(
+                radarSnapshot = buildRadarSnapshot(
+                    ownDeviceId = deviceId,
+                    ownCallsign = currentCallsign,
+                    contactsByDeviceId = radarContactsByDeviceId(),
+                    directDeviceIds = deviceToEndpoint.keys.toSet(),
+                    edges = radarEdges.values,
+                    scope = radarScope,
+                    zoom = radarZoom,
+                    nowEpochMs = now,
+                ),
+            )
+        }
+    }
+
+    private fun radarContactsByDeviceId(): Map<String, MeshContact> {
+        val result = contacts.toMutableMap()
+        endpointToDevice.values.forEach { remoteDeviceId ->
+            result.putIfAbsent(
+                remoteDeviceId,
+                MeshContact(
+                    id = remoteDeviceId,
+                    callsign = "Невідомий",
+                    address = "nearby",
+                    sas = "—",
+                    trusted = false,
+                    createdAtEpochMs = System.currentTimeMillis(),
+                    lastSeenEpochMs = System.currentTimeMillis(),
+                ),
+            )
+        }
+        return result
     }
 
     private fun receiveChat(endpointId: String, json: JSONObject) {
@@ -1342,6 +1592,16 @@ class MeshRuntime(context: Context, callsign: String) {
             endpoint = "Nearby • ${connectedEndpoints.size} link(s)",
             meshAiSummary = meshAiSummary(),
             meshAiQueueSummary = meshQueueSummary(queueSnapshot()),
+            radarSnapshot = buildRadarSnapshot(
+                ownDeviceId = deviceId,
+                ownCallsign = currentCallsign,
+                contactsByDeviceId = radarContactsByDeviceId(),
+                directDeviceIds = deviceToEndpoint.keys.toSet(),
+                edges = radarEdges.values,
+                scope = radarScope,
+                zoom = radarZoom,
+                nowEpochMs = System.currentTimeMillis(),
+            ),
         ) }
         publishStealth(activePolicy())
     }

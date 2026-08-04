@@ -25,13 +25,21 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.LocalActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -62,8 +70,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -72,6 +82,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -81,6 +92,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntOffset
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.EncodeHintType
@@ -96,6 +108,12 @@ import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
@@ -111,6 +129,9 @@ private val TacticalGreen = androidx.compose.ui.graphics.Color(0xFF9BD67D)
 private val Amber = androidx.compose.ui.graphics.Color(0xFFFFC857)
 private val AlertRed = androidx.compose.ui.graphics.Color(0xFF9F201B)
 private val HighContrastText = androidx.compose.ui.graphics.Color(0xFFF2F4F0)
+private val RadarDark = androidx.compose.ui.graphics.Color(0xFF0E2A12)
+private val RadarGrid = androidx.compose.ui.graphics.Color(0xFF4BD64B)
+private val RadarPeerRed = androidx.compose.ui.graphics.Color(0xFFE11B22)
 
 @Composable
 private fun TacticalMeshApp() {
@@ -184,6 +205,7 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
     var tab by remember { mutableStateOf(Tab.NETWORK) }
     var selectedContactId by remember { mutableStateOf<String?>(null) }
     var showDeviceReadiness by remember { mutableStateOf(false) }
+    var showRadar by remember { mutableStateOf(false) }
     var showMyQr by remember { mutableStateOf(false) }
     var scanPayload by remember { mutableStateOf("") }
     var scanResultMessage by remember { mutableStateOf<String?>(null) }
@@ -377,6 +399,17 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
         scanResultMessage = null
     }
 
+    if (showRadar) {
+        RadarScreen(
+            snapshot = state.radarSnapshot,
+            onBack = { showRadar = false },
+            onRadarActive = runtime::setRadarActive,
+            onScopeChange = runtime::setRadarScope,
+            onZoomChange = runtime::setRadarZoom,
+        )
+        return
+    }
+
     Scaffold(
         modifier = Modifier.clearFocusOnTap(focusManager),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -500,6 +533,7 @@ private fun MeshHome(callsign: String, onCallsignChanged: (String) -> Unit) {
                     },
                     onDisconnect = runtime::disconnectContact,
                     onOpenReadiness = { showDeviceReadiness = true },
+                    onOpenRadar = { showRadar = true },
                 )
             }
             if (tab == Tab.DEVICES && showDeviceReadiness) {
@@ -2011,6 +2045,236 @@ private fun MessageBubble(message: ChatMessage, onRetry: () -> Unit) {
 }
 
 @Composable
+private fun RadarScreen(
+    snapshot: RadarSnapshot,
+    onBack: () -> Unit,
+    onRadarActive: (Boolean) -> Unit,
+    onScopeChange: (RadarScope) -> Unit,
+    onZoomChange: (RadarZoom) -> Unit,
+) {
+    BackHandler {
+        onRadarActive(false)
+        onBack()
+    }
+    DisposableEffect(Unit) {
+        onRadarActive(true)
+        onDispose { onRadarActive(false) }
+    }
+    val pulse by rememberInfiniteTransition(label = "radar-pulse")
+        .animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "radar-pulse",
+        )
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(RadarDark),
+    ) {
+        val density = LocalDensity.current
+        val widthPx = constraints.maxWidth.toFloat()
+        val heightPx = constraints.maxHeight.toFloat()
+        val center = Offset(widthPx / 2f, heightPx / 2f)
+        val maxRadiusPx = min(widthPx, heightPx) * 0.43f
+        Canvas(Modifier.fillMaxSize()) {
+            drawRadarGrid(center, maxRadiusPx, pulse)
+        }
+        snapshot.nodes.forEach { node ->
+            val point = radarPointForNode(node, center, maxRadiusPx, snapshot.zoom.radiusMeters)
+            RadarPeerMarker(node = node, xPx = point.x, yPx = point.y, center = center, maxRadiusPx = maxRadiusPx)
+        }
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        (center.x - with(density) { 8.dp.toPx() }).roundToInt(),
+                        (center.y - with(density) { 8.dp.toPx() }).roundToInt(),
+                    )
+                }
+                .size(16.dp)
+                .background(TacticalGreen, RoundedCornerShape(50)),
+        )
+        Text(
+            text = snapshot.ownCallsign,
+            color = TacticalGreen,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.offset {
+                IntOffset(
+                    (center.x + with(density) { 12.dp.toPx() }).roundToInt(),
+                    (center.y + with(density) { 8.dp.toPx() }).roundToInt(),
+                )
+            },
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = {
+                    onRadarActive(false)
+                    onBack()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Panel, contentColor = TacticalGreen),
+            ) {
+                Icon(Icons.Default.ArrowBack, null)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.action_back))
+            }
+            RadarZoom.values().forEach { zoom ->
+                val selected = zoom == snapshot.zoom
+                Button(
+                    onClick = { onZoomChange(zoom) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (selected) TacticalGreen else Panel,
+                        contentColor = if (selected) Night else TacticalGreen,
+                    ),
+                    modifier = Modifier.width(74.dp),
+                ) {
+                    Text(zoom.label)
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RadarScopeButton(R.string.radar_scope_trusted, snapshot.scope == RadarScope.TRUSTED) {
+                onScopeChange(RadarScope.TRUSTED)
+            }
+            RadarScopeButton(R.string.radar_scope_all, snapshot.scope == RadarScope.ALL) {
+                onScopeChange(RadarScope.ALL)
+            }
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(stringResource(R.string.radar_title), color = TacticalGreen, fontSize = 24.sp, fontWeight = FontWeight.Black)
+            Text(stringResource(R.string.radar_range_label, snapshot.zoom.radiusMeters), color = androidx.compose.ui.graphics.Color.LightGray, fontSize = 12.sp)
+            Text(stringResource(R.string.radar_estimate_note), color = androidx.compose.ui.graphics.Color.LightGray, fontSize = 11.sp)
+            if (snapshot.nodes.isEmpty()) {
+                Text(stringResource(R.string.radar_empty), color = Amber, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadarScopeButton(labelRes: Int, selected: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (selected) TacticalGreen else Panel,
+            contentColor = if (selected) Night else TacticalGreen,
+        ),
+    ) {
+        Text(stringResource(labelRes), fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun RadarPeerMarker(node: RadarNode, xPx: Float, yPx: Float, center: Offset, maxRadiusPx: Float) {
+    val density = LocalDensity.current
+    val dx = xPx - center.x
+    val dy = yPx - center.y
+    val outsideFade = if (dx * dx + dy * dy >= maxRadiusPx * maxRadiusPx * 0.96f) 0.62f else 1f
+    val confidenceFade = (node.confidencePercent / 72f).coerceIn(0.35f, 1f)
+    val alpha = outsideFade * confidenceFade
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .offset {
+                IntOffset(
+                    (xPx - with(density) { 78.dp.toPx() }).roundToInt(),
+                    (yPx - with(density) { 48.dp.toPx() }).roundToInt(),
+                )
+            }
+            .width(156.dp),
+    ) {
+        Text(
+            text = node.label,
+            color = HighContrastText.copy(alpha = alpha),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .background(Night.copy(alpha = 0.70f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+        )
+        Spacer(Modifier.height(4.dp))
+        Box(
+            Modifier
+                .size(if (node.direct) 16.dp else 12.dp)
+                .background(RadarPeerRed.copy(alpha = alpha), RoundedCornerShape(50)),
+        )
+    }
+}
+
+private fun radarPointForNode(node: RadarNode, center: Offset, maxRadiusPx: Float, visibleRadiusMeters: Int): Offset {
+    val angle = radarAngleForDevice(node.deviceId)
+    val distanceRatio = (node.distanceRangeMeters.midMeters.toFloat() / visibleRadiusMeters).coerceAtMost(1f)
+    val radius = maxRadiusPx * distanceRatio
+    return Offset(
+        x = center.x + cos(angle).toFloat() * radius,
+        y = center.y + sin(angle).toFloat() * radius,
+    )
+}
+
+private fun radarAngleForDevice(deviceId: String): Double {
+    val bucket = abs(deviceId.hashCode() % 360)
+    return bucket * PI / 180.0
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRadarGrid(center: Offset, maxRadiusPx: Float, pulse: Float) {
+    drawRect(RadarDark)
+    val gridStep = 36.dp.toPx()
+    var x = 0f
+    while (x <= size.width) {
+        drawLine(RadarGrid.copy(alpha = 0.18f), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+        x += gridStep
+    }
+    var y = 0f
+    while (y <= size.height) {
+        drawLine(RadarGrid.copy(alpha = 0.18f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+        y += gridStep
+    }
+    drawLine(RadarGrid.copy(alpha = 0.72f), Offset(center.x, 0f), Offset(center.x, size.height), strokeWidth = 2f)
+    drawLine(RadarGrid.copy(alpha = 0.72f), Offset(0f, center.y), Offset(size.width, center.y), strokeWidth = 2f)
+    for (ring in 1..6) {
+        drawCircle(
+            color = RadarGrid.copy(alpha = 0.72f),
+            radius = maxRadiusPx * ring / 6f,
+            center = center,
+            style = Stroke(width = 3f),
+        )
+    }
+    drawCircle(
+        color = RadarGrid.copy(alpha = 0.28f * (1f - pulse)),
+        radius = maxRadiusPx * pulse,
+        center = center,
+        style = Stroke(width = 5f),
+    )
+    drawCircle(
+        color = TacticalGreen.copy(alpha = 0.9f),
+        radius = 18.dp.toPx(),
+        center = center,
+        style = Stroke(width = 4f),
+    )
+}
+
+@Composable
 private fun DevicesScreen(
     state: MeshUiState,
     scanPayload: String,
@@ -2020,6 +2284,7 @@ private fun DevicesScreen(
     onScanQr: () -> Unit,
     onDisconnect: (String) -> Boolean,
     onOpenReadiness: () -> Unit,
+    onOpenRadar: () -> Unit,
 ) {
     val contacts = state.contacts
     val pairingAllowed = state.stealthMode == StealthMode.OFF || state.stealthMode == StealthMode.QUIET
@@ -2069,6 +2334,15 @@ private fun DevicesScreen(
             Icon(Icons.Default.Warning, null)
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.nodes_readiness_action))
+        }
+        OutlinedButton(
+            onClick = onOpenRadar,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = TacticalGreen),
+        ) {
+            Icon(Icons.Default.Info, null)
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.nodes_radar_action))
         }
         if (!pairingAllowed) {
             Text(stringResource(R.string.stealth_pairing_blocked), color = Amber, fontSize = 12.sp)

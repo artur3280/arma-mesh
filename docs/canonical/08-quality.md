@@ -89,6 +89,7 @@ battery, process death и no-internet acceptance выполняются на ф�
 | `FR-MESHAI-01` | AC-12; deterministic scoring/priority unit tests, physical route-quality evidence pending |
 | `FR-CALLSIGN-03` | AC-13; inline UI smoke + encrypted profile update two-device evidence pending |
 | `FR-SIGNAL-01` | signal ping cadence/latency unit tests, emulator header smoke, physical-device ping latency evidence pending |
+| `FR-RADAR-01` | radar distance/confidence/path/polling unit tests, emulator fullscreen UI smoke, 2–3 physical-device topology evidence pending |
 | `FR-RELAY-01` | AC-04; adjacency-backed A–R1—R2—B run |
 | `FR-RELAY-02` | AC-05, AC-06, AC-07; queue priority/retry policy unit tests, restart/cycle/expiry/cleanup tests, physical queue pressure run pending |
 | `FR-ACK-01` | AC-07; forged/late/duplicate receipt tests |

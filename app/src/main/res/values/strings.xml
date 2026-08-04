@@ -152,6 +152,13 @@
     <string name="nodes_my_qr">МОЄ QR</string>
     <string name="nodes_scan">СКАНУВАТИ</string>
     <string name="nodes_readiness_action">ГОТОВНІСТЬ ПРИСТРОЮ</string>
+    <string name="nodes_radar_action">РАДАР ВУЗЛІВ</string>
+    <string name="radar_title">MESH RADAR</string>
+    <string name="radar_scope_trusted">TRUSTED</string>
+    <string name="radar_scope_all">ALL</string>
+    <string name="radar_range_label">Масштаб: ≈%1$d м від центру</string>
+    <string name="radar_estimate_note">Дистанція є оцінкою маршруту за RTT/gossip, не точними метрами або напрямком.</string>
+    <string name="radar_empty">Немає свіжих вимірювань. Відкрийте локальний зв’язок з іншим вузлом.</string>
     <string name="nodes_empty_hint">Довірені контакти з’являться тут після взаємного підтвердження SAS.</string>
     <string name="permissions_title">Потрібен доступ до локальних радіоканалів</string>
     <string name="permissions_explanation">Bluetooth і Wi-Fi потрібні для пошуку сусідніх вузлів та передачі даних без центрального сервера. Геолокація запитується лише на старих версіях Android через вимоги платформи.</string>

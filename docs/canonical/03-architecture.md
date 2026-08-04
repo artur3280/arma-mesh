@@ -184,6 +184,22 @@ gate.
 6. Если `PONG` устарел или link пропал, шкала возвращается к 0 до следующего
    успешного ping.
 
+## 5E. Поток Mesh Radar
+
+1. При закрытом radar screen остаётся только обычный nearest-peer signal ping.
+2. При открытом radar screen runtime запускает bounded `RADAR_PING` round-robin:
+   максимум один pending ping, максимум один ping/сек, минимум 6 секунд между
+   ping одного и того же peer.
+3. `RADAR_PONG` даёт RTT, из которого строится приблизительный meter range и
+   confidence. V1 не использует GPS/UWB/Wi‑Fi RTT и не заявляет точную
+   физическую дальность.
+4. Trusted direct peers получают encrypted `RADAR_SUMMARY` с максимум 16 fresh
+   trusted edges. Unknown/untrusted graph не relay-ится.
+5. Radar snapshot строится через Dijkstra/shortest weighted path до 3 hops:
+   A1 может показать A3 как сумму свежих edge ranges A1→A2 + A2→A3.
+6. Direct edge TTL — 15 секунд, remote summary edge TTL — 30 секунд. Stale nodes
+   исчезают или снижают confidence/opacity в UI.
+
 ## 5B. Локальные Android notifications
 
 1. Runtime принимает encrypted `CHAT` или `ALERT`, decrypt выполняется только на

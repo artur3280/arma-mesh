@@ -141,6 +141,11 @@ Android-устройств в условиях отсутствия или на�
   шкалу качества текущего local mesh signal по короткому lightweight ping к
   ближайшему активному соседнему устройству. Ping cadence — не чаще одного
   pending ping раз в 2 секунды; при отсутствии active link ping не отправляется.
+- `FR-RADAR-01`: экран `Радар` на вкладке `Вузли` показывает fullscreen
+  app-level radar estimate для доверенных или всех локально видимых узлов.
+  Дистанция отображается только как `≈` range + confidence, строится по RTT
+  direct edge и fresh encrypted topology summaries через trusted peers. UI не
+  утверждает точные метры, bearing/azimuth или radio-location proof.
 - `FR-RELAY-01`: envelope может пройти минимум через два приложения-реле.
 - `FR-RELAY-02`: реле выполняет дедупликацию, decrement hop limit, store,
   retry, forward и удаление по receipt/expiry. Очередь использует общий

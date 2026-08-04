@@ -14,6 +14,7 @@
 > shared prioritized queue/retry policy for chat, alerts, radio and control
 > frames, manual retry action, internal rule-based Mesh AI routing policy,
 > inline редактирование позывного, ping-based live signal scale in the header,
+> fullscreen Mesh Radar with RTT-derived route-distance estimates,
 > local Android notifications for messages/alerts, radio start/end tones,
 > header-only headset indicator and wired/Bluetooth/USB headset input routing
 > for radio PTT and экран
@@ -129,7 +130,7 @@ Codex-агент использует эти project-local skills при раб�
 
 `Android + mesh-core working prototype / physical-device, WebRTC radio and security gates pending`.
 
-Последний стендовый APK: `build/apk/tactical-mesh-debug-0.4.4.apk`.
+Последний стендовый APK: `build/apk/tactical-mesh-debug-0.4.5.apk`.
 Результаты QR/Nearby проверки и product-readiness audit находятся в
 `docs/implementation/`.
 

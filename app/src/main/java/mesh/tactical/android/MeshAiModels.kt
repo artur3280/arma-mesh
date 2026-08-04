@@ -1,8 +1,5 @@
 package mesh.tactical.android
 
-import kotlin.math.max
-import kotlin.math.min
-
 enum class MeshTrafficClass(val priority: Int) {
     CONTROL(120),
     ALERT(110),
@@ -45,34 +42,14 @@ internal fun scoreMeshLink(
     link: MeshLinkSnapshot,
     nowEpochMs: Long,
     trafficClass: MeshTrafficClass,
+    model: MeshRouteScorerModel = DefaultMeshRouteScorerModel,
 ): MeshRouteScore {
-    val attempts = link.successfulDeliveries + link.failedDeliveries
-    val deliveryScore = if (attempts == 0) 65 else (link.successfulDeliveries * 100) / attempts
-    val freshnessScore = link.lastSeenEpochMs?.let { lastSeen ->
-        val ageMs = max(0L, nowEpochMs - lastSeen)
-        when {
-            ageMs <= 30_000L -> 100
-            ageMs <= 180_000L -> 75
-            ageMs <= 900_000L -> 45
-            else -> 20
-        }
-    } ?: 50
-    val trustScore = if (link.trusted) 100 else 30
-    val connectedScore = if (link.connected) 100 else 20
-    val batteryScore = link.batteryPercent?.coerceIn(0, 100) ?: 70
-    val priorityBias = min(10, trafficClass.priority / 10)
-    val score = (
-        connectedScore * 0.30 +
-            deliveryScore * 0.25 +
-            freshnessScore * 0.20 +
-            trustScore * 0.15 +
-            batteryScore * 0.10 +
-            priorityBias
-        ).toInt().coerceIn(0, 100)
+    val features = meshRouteFeatureVector(link, nowEpochMs, trafficClass)
+    val score = scoreMeshRouteWithModel(model, features)
     return MeshRouteScore(
         endpointId = link.endpointId,
         scorePercent = score,
-        reason = "${link.callsign}: link=$connectedScore delivery=$deliveryScore freshness=$freshnessScore",
+        reason = "${link.callsign}: model=${model.version} link=${(features.connected * 100).toInt()} delivery=${(features.deliverySuccessRate * 100).toInt()} freshness=${(features.freshness * 100).toInt()}",
     )
 }
 
@@ -80,8 +57,9 @@ internal fun rankMeshLinks(
     links: Collection<MeshLinkSnapshot>,
     nowEpochMs: Long,
     trafficClass: MeshTrafficClass,
+    model: MeshRouteScorerModel = DefaultMeshRouteScorerModel,
 ): List<MeshRouteScore> = links
-    .map { scoreMeshLink(it, nowEpochMs, trafficClass) }
+    .map { scoreMeshLink(it, nowEpochMs, trafficClass, model) }
     .sortedWith(compareByDescending<MeshRouteScore> { it.scorePercent }.thenBy { it.endpointId })
 
 internal fun shortestMeshPath(
@@ -123,6 +101,7 @@ internal fun selectMeshNextHops(
     nowEpochMs: Long,
     trafficClass: MeshTrafficClass,
     fallbackFanout: Int = 1,
+    model: MeshRouteScorerModel = DefaultMeshRouteScorerModel,
 ): MeshRoutePlan {
     if (!targetDeviceId.isNullOrBlank()) {
         endpointByDeviceId[targetDeviceId]?.let { endpointId ->
@@ -135,7 +114,7 @@ internal fun selectMeshNextHops(
             return MeshRoutePlan(listOf(nextHopEndpointId), path.size - 1, "known topology shortest path")
         }
     }
-    val ranked = rankMeshLinks(links, nowEpochMs, trafficClass)
+    val ranked = rankMeshLinks(links, nowEpochMs, trafficClass, model)
     val selected = ranked.take(fallbackFanout.coerceAtLeast(1)).map { it.endpointId }
     val reason = ranked.firstOrNull()?.let { "ranked fallback ${it.scorePercent}% ${it.reason}" } ?: "no next hop"
     return MeshRoutePlan(selected, null, reason)

@@ -34,6 +34,7 @@ data class MeshQueueIntelligence(
 
 data class MeshIntelligenceSnapshot(
     val summary: String = "Mesh Intelligence: немає активних лінків",
+    val routeModelVersion: String = MESH_ROUTE_SCORER_VERSION,
     val bestLink: MeshLinkIntelligence? = null,
     val linkAssessments: List<MeshLinkIntelligence> = emptyList(),
     val queue: MeshQueueIntelligence = meshQueueIntelligence(MeshQueueSnapshot()),
@@ -43,8 +44,9 @@ fun assessMeshLinkIntelligence(
     link: MeshLinkSnapshot,
     nowEpochMs: Long,
     trafficClass: MeshTrafficClass,
+    model: MeshRouteScorerModel = DefaultMeshRouteScorerModel,
 ): MeshLinkIntelligence {
-    val score = scoreMeshLink(link, nowEpochMs, trafficClass)
+    val score = scoreMeshLink(link, nowEpochMs, trafficClass, model)
     val attempts = link.successfulDeliveries + link.failedDeliveries
     val failureRatePercent = if (attempts == 0) 0 else (link.failedDeliveries * 100) / attempts
     val stale = link.lastSeenEpochMs?.let { nowEpochMs - it > 180_000L } ?: true
@@ -59,12 +61,12 @@ fun assessMeshLinkIntelligence(
         ).coerceIn(5, 96)
     val health = when {
         !link.connected || veryStale || failureRatePercent >= 60 || link.batteryPercent?.let { it < 10 } == true -> MeshHealthGrade.CRITICAL
-        score.scorePercent >= 78 && rawPredictedDelivery >= 72 -> MeshHealthGrade.GOOD
-        score.scorePercent >= 45 && rawPredictedDelivery >= 40 -> MeshHealthGrade.DEGRADED
+        score.scorePercent >= model.calibration.goodPercent && rawPredictedDelivery >= 72 -> MeshHealthGrade.GOOD
+        score.scorePercent >= model.calibration.degradedPercent && rawPredictedDelivery >= 40 -> MeshHealthGrade.DEGRADED
         else -> MeshHealthGrade.CRITICAL
     }
     val predictedDelivery = if (health == MeshHealthGrade.CRITICAL) {
-        rawPredictedDelivery.coerceAtMost(35)
+        rawPredictedDelivery.coerceAtMost(model.calibration.criticalCapPercent)
     } else {
         rawPredictedDelivery
     }
@@ -134,9 +136,10 @@ fun buildMeshIntelligenceSnapshot(
     queue: MeshQueueSnapshot,
     nowEpochMs: Long,
     trafficClass: MeshTrafficClass = MeshTrafficClass.TEXT,
+    model: MeshRouteScorerModel = DefaultMeshRouteScorerModel,
 ): MeshIntelligenceSnapshot {
     val assessments = links
-        .map { assessMeshLinkIntelligence(it, nowEpochMs, trafficClass) }
+        .map { assessMeshLinkIntelligence(it, nowEpochMs, trafficClass, model) }
         .sortedWith(
             compareByDescending<MeshLinkIntelligence> { it.recommendedForRelay }
                 .thenByDescending { it.predictedDeliveryPercent }
@@ -152,6 +155,7 @@ fun buildMeshIntelligenceSnapshot(
     }
     return MeshIntelligenceSnapshot(
         summary = summary,
+        routeModelVersion = model.version,
         bestLink = best,
         linkAssessments = assessments.take(4),
         queue = queueIntel,

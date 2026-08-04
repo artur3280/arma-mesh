@@ -65,8 +65,9 @@ Domain не зависит от Android, Room, Nearby или libsignal.
   battery/traffic priority без LLM и без глобальной topology database;
 - `MeshIntelligenceCore` — offline scoring layer без LLM: рассчитывает health,
   failure risk, predicted delivery percent, relay suitability, queue congestion
-  и next traffic class из локальных signals. Core не читает plaintext payload и
-  не публикует полный peer graph в logs/UI;
+  и next traffic class из локальных signals. Fallback route score вычисляется
+  через versioned JSON logistic-regression weights из APK assets. Core не
+  читает plaintext payload и не публикует полный peer graph в logs/UI;
 - `ReceiptProcessor` — проверка receipt и queue cleanup;
 - `RetryScheduler` — единая retry/backoff policy для chat, alert, radio voice и
   control frames с bounded window/attempts и traffic-class priority;
@@ -320,9 +321,12 @@ next-hop по локальным метрикам. Полноценный multi-
 безопасного topology exchange; полевые веса фиксируются только после `OD-04`.
 
 Mesh Intelligence Core расширяет тот же offline-подход без LLM: это компактный
-локальный scoring/prediction layer, а не генеративная модель. Входы — только
-локальные counters/signals: connected state, freshness, delivery
-success/failure history, battery placeholder, traffic class и queue size.
-Выходы — operator-readable health/failure/delivery/queue recommendations и
-внутренние подсказки для routing policy. Critical links cap-ятся по predicted
-delivery, а queue order остаётся совместимым с traffic priority.
+локальный scoring/prediction layer, а не генеративная модель. Fallback scorer
+загружается из `mesh_route_scorer_v1.json` в APK assets, проверяет
+version/type/privacy flags/finite weights и fallback-ится на compiled default
+weights при ошибке чтения asset. Входы — только локальные counters/signals:
+connected state, freshness, delivery success/failure history, battery
+placeholder, traffic class и queue size. Выходы — operator-readable
+health/failure/delivery/queue recommendations и внутренние подсказки для
+routing policy. Critical links cap-ятся по predicted delivery, а queue order
+остаётся совместимым с traffic priority.

@@ -1,0 +1,38 @@
+{
+  "version": "mesh-route-scorer-v1",
+  "modelType": "logistic_regression",
+  "description": "Offline tactical mesh route scorer. Fixed v1 weights packaged in APK; no LLM, no training on device, no network dependency.",
+  "features": [
+    "connected",
+    "trusted",
+    "freshness",
+    "delivery_success_rate",
+    "failure_rate",
+    "battery",
+    "traffic_priority"
+  ],
+  "intercept": -4.2,
+  "weights": {
+    "connected": 2.4,
+    "trusted": 1.2,
+    "freshness": 1.4,
+    "delivery_success_rate": 1.8,
+    "failure_rate": -1.6,
+    "battery": 0.7,
+    "traffic_priority": 0.3
+  },
+  "scoreBounds": {
+    "minPercent": 1,
+    "maxPercent": 99
+  },
+  "calibration": {
+    "goodPercent": 78,
+    "degradedPercent": 45,
+    "criticalCapPercent": 35
+  },
+  "privacy": {
+    "usesPlaintextPayload": false,
+    "usesFullDeviceGraph": false,
+    "requiresInternet": false
+  }
+}

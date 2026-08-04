@@ -150,6 +150,13 @@ data class MeshUiState(
 private fun randomToken(bytes: Int = 16): String = ByteArray(bytes).also(SecureRandom()::nextBytes)
     .let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
 
+private fun loadMeshRouteScorerModel(context: Context): MeshRouteScorerModel =
+    runCatching {
+        context.assets.open(MESH_ROUTE_SCORER_ASSET).bufferedReader().use { reader ->
+            parseMeshRouteScorerModel(reader.readText())
+        }
+    }.getOrElse { DefaultMeshRouteScorerModel }
+
 private fun shortSas(a: String, b: String): String {
     val ordered = listOf(a, b).sorted().joinToString("|")
     return MessageDigest.getInstance("SHA-256").digest(ordered.toByteArray()).take(6)
@@ -159,6 +166,7 @@ private fun shortSas(a: String, b: String): String {
 class MeshRuntime(context: Context, callsign: String) {
     private val appContext = context.applicationContext
     private val notifier = MeshNotifier(appContext)
+    private val routeScorerModel = loadMeshRouteScorerModel(appContext)
     private val prefs: SharedPreferences = EncryptedSharedPreferences.create(
         appContext,
         PREFS_NAME,
@@ -1484,6 +1492,7 @@ class MeshRuntime(context: Context, callsign: String) {
             topologyEdges = localTopologyEdges(excluded),
             nowEpochMs = System.currentTimeMillis(),
             trafficClass = trafficClass,
+            model = routeScorerModel,
         )
         plan.nextHopEndpointIds.forEach { endpointId -> sendJson(endpointId, json) }
         _state.update { it.copy(lastTransportEvent = "route:${plan.reason}") }
@@ -1586,6 +1595,7 @@ class MeshRuntime(context: Context, callsign: String) {
             queue = queue,
             nowEpochMs = nowEpochMs,
             trafficClass = queue.nextTrafficClassForIntelligence(),
+            model = routeScorerModel,
         )
         _state.update { current -> current.copy(
             callsign = currentCallsign,

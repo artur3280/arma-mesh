@@ -152,8 +152,10 @@ Android-устройств в условиях отсутствия или на�
   failure risk, predicted delivery percent, relay recommendation, queue
   congestion и next traffic class по локальным численным signals:
   connected/freshness/delivery history/battery placeholder/traffic priority.
-  UI может показывать короткую operator recommendation без plaintext payload,
-  full DeviceID или полного peer graph.
+  Fallback route score вычисляется через versioned JSON logistic-regression
+  weights, packaged in APK assets. UI может показывать короткую operator
+  recommendation и model version без plaintext payload, full DeviceID или
+  полного peer graph.
 - `FR-SIGNAL-01`: верхняя панель возле позывного показывает горизонтальную
   шкалу качества текущего local mesh signal по короткому lightweight ping к
   ближайшему активному соседнему устройству. Ping cadence — не чаще одного
@@ -291,7 +293,9 @@ Given локальные link/queue signals доступны, when Network state
 then Mesh Intelligence Core без LLM рассчитывает link health, failure risk,
 predicted delivery и next queue class. Critical link не должен показывать
 высокий delivery prediction, а queue recommendation должна сохранять порядок
-`CONTROL > ALERT > COMMAND_VOICE > VOICE > TEXT`.
+`CONTROL > ALERT > COMMAND_VOICE > VOICE > TEXT`. Route scorer weights должны
+быть versioned, packaged offline в APK, validated before use и не требовать
+plaintext payload, full peer graph или internet.
 
 ### AC-13. Editable callsign profile update
 

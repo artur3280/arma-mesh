@@ -16,6 +16,7 @@ ADR фиксируют причины значимых решений TACTICAL M
 | [0008](0008-mutual-contact-disconnect.md) | Mutual trusted-contact disconnect | Accepted | 2026-08-01 |
 | [0009](0009-wifi-direct-socket-pilot.md) | Wi‑Fi Direct socket pilot | Accepted | 2026-08-03 |
 | [0010](0010-radio-no-retention-and-webrtc-target.md) | Radio no-retention and WebRTC target | Accepted | 2026-08-03 |
+| [0011](0011-versioned-offline-route-scorer.md) | Versioned offline route scorer weights | Accepted | 2026-08-04 |
 
 Статусы: `Proposed`, `Accepted`, `Rejected`, `Deprecated`, `Superseded`.
 

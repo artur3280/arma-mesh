@@ -1318,6 +1318,7 @@ private fun MeshIntelligenceCard(snapshot: MeshIntelligenceSnapshot) {
                     Text(snapshot.summary, fontWeight = FontWeight.Bold)
                 }
             }
+            Metric(stringResource(R.string.mesh_intelligence_model), snapshot.routeModelVersion)
             snapshot.bestLink?.let { best ->
                 Metric(stringResource(R.string.mesh_intelligence_best_link), best.callsign)
                 Metric(stringResource(R.string.mesh_intelligence_delivery), "${best.predictedDeliveryPercent}%")
